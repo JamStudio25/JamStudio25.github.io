@@ -28,7 +28,7 @@ async function http(caminho, { metodo = "GET", corpo, prefer } = {}) {
 export async function entrar(email, senha) {
   if (DEMO) { sessao = { token: "demo", perfil: demoPainel.perfil(email) }; guardar(sessao); return sessao.perfil; }
   const t = await http("/auth/v1/token?grant_type=password", { metodo: "POST", corpo: { email, password: senha } })
-    .catch(() => { throw new Error("E-mail ou senha incorretos."); });
+    .catch(() => { throw new Error("E-mail ou senha incorretos. Se ainda não criou sua senha, toque em \"Esqueci minha senha\"."); });
   sessao = { token: t.access_token };
   const [perfil] = await http(`/rest/v1/perfis?id=eq.${t.user.id}&select=id,nome,email,papel,ativo`);
   if (!perfil?.ativo) { sair(); throw new Error("Seu acesso ainda não foi liberado. Fale com a Raquel ou o Gabriel."); }
@@ -38,10 +38,16 @@ export async function entrar(email, senha) {
 
 export function lerLinkDoEmail() {
   const h = new URLSearchParams(location.hash.slice(1));
-  if (!h.get("access_token") || !["invite", "recovery"].includes(h.get("type"))) return null;
+  if (h.get("error") || h.get("error_description")) {
+    history.replaceState(null, "", location.pathname);
+    const msg = "Este link já foi usado ou expirou. Digite seu e-mail abaixo e toque em \"Esqueci minha senha\" para receber um link novo.";
+    setTimeout(() => { const e = document.querySelector("#erro-login"); if (e) { e.textContent = msg; e.className = "aviso erro"; } }, 0);
+    return null;
+  }
+  if (!h.get("access_token")) return null;
   sessao = { token: h.get("access_token") };
   history.replaceState(null, "", location.pathname);
-  return h.get("type");
+  return h.get("type") === "invite" ? "invite" : "recovery";
 }
 
 export async function definirSenha(senha) {
@@ -55,7 +61,7 @@ export async function definirSenha(senha) {
 
 export async function esqueciSenha(email) {
   if (DEMO) return;
-  await http("/auth/v1/recover", { metodo: "POST", corpo: { email, redirect_to: `${location.origin}/painel.html` } });
+  await http("/auth/v1/recover", { metodo: "POST", corpo: { email, redirect_to: `${location.origin}/` } });
 }
 
 export const inserir = (tabela, valores) =>
