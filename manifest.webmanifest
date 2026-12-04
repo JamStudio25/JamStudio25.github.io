@@ -1,0 +1,16 @@
+{
+  "name": "JAM Studio",
+  "short_name": "JAM Studio",
+  "description": "Sistema do JAM Studio: inscrições, alunos, cobranças e chamada",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F4F7FB",
+  "theme_color": "#0079BA",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "/marca/icone-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/marca/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

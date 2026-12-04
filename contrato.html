@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contrato — JAM Studio</title>
+  <meta name="theme-color" content="#0079BA">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/marca/favicon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/marca/icone-192.png">
+  <link rel="stylesheet" href="/assets/estilo.css">
+</head>
+<body>
+  <div id="faixa-demo" class="demo-faixa oculto">Modo demonstração: nada é salvo e nenhum pagamento é gerado.</div>
+  <header class="topo">
+    <img src="/marca/logo-horizontal-branco.svg" alt="JAM Studio">
+    <span class="rotulo">Contrato</span>
+  </header>
+
+  <main class="conteudo">
+    <div id="carregando" class="cartao"><p class="sub">Carregando o contrato...</p></div>
+    <div id="erro" class="aviso erro oculto" role="alert"></div>
+
+    <div id="tela-assinar" class="oculto">
+      <div class="etapa-texto">Último passo</div>
+      <h1>Leia e assine o contrato</h1>
+      <p class="sub" id="resumo"></p>
+
+      <div class="cartao">
+        <div class="contrato-texto" id="texto" tabindex="0" aria-label="Texto do contrato"></div>
+        <div class="leitura" id="leitura">Role o texto até o fim para liberar a assinatura.</div>
+      </div>
+
+      <form class="cartao" id="form" novalidate>
+        <h2>Assinatura</h2>
+        <p class="sub" id="quem-assina"></p>
+        <div class="dupla">
+          <div class="campo"><label for="nome">Nome completo de quem assina</label>
+            <input id="nome" type="text" autocomplete="name" required>
+            <div class="msg-erro">Escreva seu nome completo.</div></div>
+          <div class="campo"><label for="cpf">CPF de quem assina</label>
+            <input id="cpf" type="text" inputmode="numeric" placeholder="000.000.000-00" required>
+            <div class="msg-erro">Informe o CPF que está no contrato.</div></div>
+        </div>
+        <div class="campo">
+          <label>Desenhe sua assinatura</label>
+          <div class="assinatura-area"><canvas id="canvas"></canvas><div class="linha"></div><div class="marca">Assine aqui com o dedo ou o mouse</div></div>
+          <button type="button" class="limpar" id="limpar">Limpar assinatura</button>
+          <div class="campo invalido oculto" id="ass-erro"><div class="msg-erro">Desenhe sua assinatura no quadro.</div></div>
+        </div>
+        <label class="aceite"><input type="checkbox" id="imagem" checked>
+          <span>Autorizo o uso de imagem, nome e voz <span id="de-quem">do aluno(a)</span> na divulgação do JAM Studio (cláusula 6). Se desmarcar, o contrato registra que você não autoriza.</span></label>
+        <label class="aceite"><input type="checkbox" id="aceite">
+          <span><strong>Li e concordo com todas as cláusulas deste contrato.</strong></span></label>
+        <div class="campo invalido oculto" id="aceite-erro"><div class="msg-erro">Marque que leu e concorda para assinar.</div></div>
+        <div class="aviso erro oculto" id="erro-assinar" role="alert"></div>
+        <div class="acoes"><button type="submit" class="botao principal" id="assinar" disabled>Assinar contrato</button></div>
+        <p class="leitura">Ao assinar, registramos data, hora, endereço de internet (IP), o aparelho usado e uma impressão digital do texto, que comprova que o contrato não foi alterado.</p>
+      </form>
+    </div>
+
+    <div id="tela-pronto" class="cartao sucesso oculto">
+      <div class="icone">✓</div>
+      <h1>Contrato assinado!</h1>
+      <p class="sub" id="pronto-texto">Agora é só pagar a taxa de matrícula para confirmar sua vaga.</p>
+      <a class="botao principal" id="pagar" href="#" style="width:100%">Pagar taxa de matrícula · R$ 60,00</a>
+      <p class="leitura">PIX ou cartão de crédito, pelo ambiente seguro da InfinitePay. Assim que o pagamento cair, a matrícula é confirmada.</p>
+    </div>
+
+    <p class="rodape">JAM Studio · Juntos pela Arte que nos Movimenta · Jaraguá do Sul/SC</p>
+  </main>
+
+  <script type="module" src="/assets/contrato.js"></script>
+</body>
+</html>

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inscrição — JAM Studio</title>
+  <meta name="theme-color" content="#0079BA">
+  <link rel="icon" href="/marca/favicon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/marca/icone-192.png">
+  <link rel="stylesheet" href="/assets/estilo.css">
+</head>
+<body>
+  <div id="faixa-demo" class="demo-faixa oculto">Modo demonstração: nada é salvo e nenhum pagamento é gerado.</div>
+  <header class="topo">
+    <img src="/marca/logo-horizontal-branco.svg" alt="JAM Studio">
+    <span class="rotulo">Inscrição</span>
+  </header>
+
+  <main class="conteudo">
+    <div class="etapas" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+    <div class="etapa-texto" id="etapa-texto">Etapa 1 de 4</div>
+
+    <form id="form" novalidate>
+      <section class="etapa" data-etapa="aluno">
+        <h1>Bora dançar com a gente!</h1>
+        <p class="sub">Comece pelos dados de quem vai fazer as aulas.</p>
+        <div class="cartao">
+          <div class="campo"><label for="a-nome">Nome completo do aluno(a)</label>
+            <input id="a-nome" type="text" autocomplete="name" required>
+            <div class="msg-erro">Escreva o nome completo.</div></div>
+          <div class="dupla">
+            <div class="campo"><label for="a-nasc">Data de nascimento</label>
+              <input id="a-nasc" type="date" required>
+              <div class="msg-erro">Informe a data de nascimento.</div></div>
+            <div class="campo"><label for="a-cpf">CPF do aluno(a)</label>
+              <input id="a-cpf" type="text" inputmode="numeric" placeholder="000.000.000-00">
+              <div class="msg-erro">CPF inválido. Confira os números.</div>
+              <div class="dica" id="a-cpf-dica">Opcional para menores de idade.</div></div>
+          </div>
+          <div class="dupla">
+            <div class="campo"><label for="a-tel">Telefone (WhatsApp)</label>
+              <input id="a-tel" type="tel" inputmode="numeric" autocomplete="tel" placeholder="(47) 99999-9999" required>
+              <div class="msg-erro">Informe um telefone com DDD.</div></div>
+            <div class="campo"><label for="a-email">E-mail</label>
+              <input id="a-email" type="email" autocomplete="email" required>
+              <div class="msg-erro">Informe um e-mail válido.</div></div>
+          </div>
+          <div class="campo"><label for="a-end">Endereço completo</label>
+            <input id="a-end" type="text" autocomplete="street-address" placeholder="Rua, número, bairro, cidade e CEP" required>
+            <div class="msg-erro">Informe o endereço completo.</div></div>
+          <div id="emergencia" class="oculto">
+            <div class="dupla">
+              <div class="campo"><label for="e-nome">Contato de emergência</label>
+                <input id="e-nome" type="text" placeholder="Nome">
+                <div class="dica">Opcional. Quem avisamos se algo acontecer na aula.</div></div>
+              <div class="campo"><label for="e-tel">Telefone de emergência</label>
+                <input id="e-tel" type="tel" inputmode="numeric" placeholder="(47) 99999-9999"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="etapa oculto" data-etapa="responsavel">
+        <h1>Dados do responsável legal</h1>
+        <p class="sub">Como o aluno(a) é menor de idade, o contrato fica no nome do responsável.</p>
+        <div class="cartao">
+          <div class="campo"><label for="r-nome">Nome completo do responsável legal</label>
+            <input id="r-nome" type="text" required>
+            <div class="msg-erro">Escreva o nome completo.</div></div>
+          <div class="dupla">
+            <div class="campo"><label for="r-cpf">CPF do responsável legal</label>
+              <input id="r-cpf" type="text" inputmode="numeric" placeholder="000.000.000-00" required>
+              <div class="msg-erro">CPF inválido. Confira os números.</div></div>
+            <div class="campo"><label for="r-par">Parentesco</label>
+              <input id="r-par" type="text" placeholder="Mãe, pai, avó...">
+              <div class="msg-erro"></div></div>
+          </div>
+          <div class="dupla">
+            <div class="campo"><label for="r-tel">Telefone do responsável legal</label>
+              <input id="r-tel" type="tel" inputmode="numeric" placeholder="(47) 99999-9999" required>
+              <div class="msg-erro">Informe um telefone com DDD.</div></div>
+            <div class="campo"><label for="r-email">E-mail do responsável legal</label>
+              <input id="r-email" type="email" required>
+              <div class="msg-erro">Informe um e-mail válido.</div></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="etapa oculto" data-etapa="turmas">
+        <h1>Escolha suas turmas</h1>
+        <p class="sub">Pode marcar mais de uma. O plano é calculado sozinho.</p>
+        <div class="cartao">
+          <div class="turmas" id="turmas"><p class="sub">Carregando turmas...</p></div>
+          <div class="campo invalido oculto" id="turmas-erro"><div class="msg-erro">Escolha pelo menos uma turma.</div></div>
+          <div class="plano" id="plano" hidden>
+            <div><span id="plano-nome">Plano de 1 modalidade</span><small>mensalidade</small></div>
+            <div class="valor" id="plano-valor">R$ 125,00</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="etapa oculto" data-etapa="finalizar">
+        <h1>Quase lá!</h1>
+        <p class="sub">Escolha o vencimento e siga para o contrato.</p>
+        <div class="cartao">
+          <h2>Dia de vencimento da mensalidade</h2>
+          <p class="sub">Aqui no JAM você faz as aulas e paga depois: as aulas de um mês vencem no mês seguinte.</p>
+          <div class="opcoes">
+            <div class="opcao"><input type="radio" name="venc" id="v5" value="5"><label for="v5">05<small>todo dia 5</small></label></div>
+            <div class="opcao"><input type="radio" name="venc" id="v10" value="10" checked><label for="v10">10<small>todo dia 10</small></label></div>
+            <div class="opcao"><input type="radio" name="venc" id="v15" value="15"><label for="v15">15<small>todo dia 15</small></label></div>
+          </div>
+          <div class="aviso info">
+            <strong>Taxa de matrícula: R$ 60,00</strong>, paga uma única vez. Depois de assinar o contrato,
+            você recebe na hora o link para pagar por <strong>PIX</strong> ou <strong>cartão de crédito</strong>.
+            A matrícula é confirmada assim que o pagamento cai.
+          </div>
+        </div>
+        <div class="cartao">
+          <label class="aceite"><input type="checkbox" id="lgpd">
+            <span>Autorizo o JAM Studio a guardar e usar os dados deste formulário para a matrícula, as cobranças e a comunicação sobre as aulas, conforme a Lei Geral de Proteção de Dados (LGPD).</span></label>
+          <div class="campo invalido oculto" id="lgpd-erro"><div class="msg-erro">É preciso marcar a autorização para continuar.</div></div>
+        </div>
+      </section>
+
+      <div class="aviso erro oculto" id="erro-geral" role="alert"></div>
+
+      <div class="acoes">
+        <button type="button" class="botao secundario oculto" id="voltar">Voltar</button>
+        <button type="submit" class="botao principal" id="avancar">Continuar</button>
+      </div>
+    </form>
+    <p class="rodape">JAM Studio · Juntos pela Arte que nos Movimenta · Jaraguá do Sul/SC</p>
+  </main>
+
+  <script type="module" src="/assets/inscricao.js"></script>
+</body>
+</html>

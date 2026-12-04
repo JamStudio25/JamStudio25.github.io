@@ -1,0 +1,388 @@
+import { DEMO, reais, digitos } from "./api.js";
+import { entrar, sair, usuario, ler, rpc, funcao, alterar, inserir, lerLinkDoEmail, definirSenha, esqueciSenha } from "./sessao.js";
+
+const $ = (s) => document.querySelector(s);
+const area = $("#area");
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const hojeISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const dataBR = (iso) => iso ? iso.slice(0, 10).split("-").reverse().join("/") : "";
+const primeiroNome = (n) => (n ?? "").split(" ")[0];
+const fone = (t) => { const d = digitos(t); return d.length === 11 ? d.replace(/(\d{2})(\d{5})(\d{4})/, "($1) $2-$3") : d.length === 10 ? d.replace(/(\d{2})(\d{4})(\d{4})/, "($1) $2-$3") : (t ?? ""); };
+
+const ETAPAS = {
+  interessado: ["Interessado", ""], inscricao_iniciada: ["Inscrição iniciada", ""], inscricao_recebida: ["Inscrição recebida", "amarelo"],
+  aguardando_pagamento: ["Aguardando pagamento", "amarelo"], matricula_confirmada: ["Matrícula confirmada", "verde"], ativo: ["Ativo", "verde"],
+  pendencia_financeira: ["Pendência financeira", "vermelho"], risco_evasao: ["Risco de evasão", "vermelho"], inativo: ["Inativo", ""],
+};
+const chipEtapa = (e) => `<span class="chip ${ETAPAS[e]?.[1] ?? ""}">${esc(ETAPAS[e]?.[0] ?? e)}</span>`;
+
+const ICONES = {
+  inicio: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
+  cobrancas: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/></svg>',
+  alunos: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.6c2 .7 3.2 2.6 3.5 5.4"/></svg>',
+  turmas: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M7 13h4M7 17h7"/></svg>',
+  chamada: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v3h6V3M9 12l2 2 4-4"/></svg>',
+};
+
+function linkZap(telefone, texto) {
+  let d = digitos(telefone);
+  if (d.length <= 11) d = "55" + d;
+  return `https://wa.me/${d}?text=${encodeURIComponent(texto)}`;
+}
+function mensagemCobranca(c) {
+  const valor = reais(c.total_atualizado_centavos ?? c.saldo_centavos);
+  const link = c.link_pagamento ? `\n\nPara pagar por PIX ou cartão de crédito: ${c.link_pagamento}` : "";
+  if (c.situacao === "vencida") {
+    return `Olá, ${primeiroNome(c.contato_nome)}! Tudo bem? Aqui é do JAM Studio.\n\nIdentificamos que a ${c.descricao.replace(" — JAM Studio", "").toLowerCase()} de ${c.aluno} venceu em ${dataBR(c.vencimento)}. O valor atualizado é ${valor}.${link}\n\nSe você já pagou, desconsidere esta mensagem e nos avise, por favor. Obrigado!`;
+  }
+  return `Olá, ${primeiroNome(c.contato_nome)}! Tudo bem? Aqui é do JAM Studio.\n\nA ${c.descricao.replace(" — JAM Studio", "").toLowerCase()} de ${c.aluno} (${valor}) vence em ${dataBR(c.vencimento)}.${link}\n\nQualquer dúvida, é só chamar!`;
+}
+
+function dialogo(html, aoConfirmar) {
+  const d = $("#dialogo"), f = $("#dialogo-form");
+  f.innerHTML = html + `<div class="aviso erro oculto" id="d-erro"></div>
+    <div class="acoes"><button value="cancelar" class="botao secundario" formnovalidate>Cancelar</button>
+    <button value="ok" class="botao principal" id="d-ok">Confirmar</button></div>`;
+  f.onsubmit = async (e) => {
+    if (e.submitter?.value !== "ok") return;
+    e.preventDefault();
+    const b = $("#d-ok"); b.disabled = true;
+    try { await aoConfirmar(f); d.close(); }
+    catch (err) { $("#d-erro").textContent = err.message; $("#d-erro").classList.remove("oculto"); b.disabled = false; }
+  };
+  d.showModal();
+}
+const aviso = (texto, tipo = "ok") => {
+  const a = document.createElement("div"); a.className = `aviso ${tipo}`; a.textContent = texto;
+  area.prepend(a); setTimeout(() => a.remove(), 5000);
+};
+
+async function telaInicio() {
+  const [[d], funil, vencidas, risco, semPagar] = await Promise.all([
+    ler("vw_dashboard"), ler("vw_funil"),
+    ler("vw_cobrancas", "situacao=eq.vencida&order=vencimento"),
+    ler("alunos", "etapa=eq.risco_evasao&order=nome"),
+    ler("vw_cobrancas", "tipo=eq.taxa_matricula&situacao=in.(aberta,vencida)"),
+  ]);
+  const ordem = Object.keys(ETAPAS);
+  const max = Math.max(1, ...funil.map((f) => f.total));
+  funil.sort((a, b) => ordem.indexOf(a.etapa) - ordem.indexOf(b.etapa));
+  area.innerHTML = `
+    <div class="cabeca"><div><div class="etapa-texto">Resumo do mês</div><h1>Olá, ${esc(primeiroNome(usuario().nome))}!</h1></div></div>
+    <div class="numeros">
+      <div class="numero destaque"><div class="rot">Alunos ativos</div><div class="val">${d.alunos_ativos}</div></div>
+      <div class="numero"><div class="rot">Recebido no mês</div><div class="val">${reais(d.recebido_mes_centavos)}</div></div>
+      <div class="numero"><div class="rot">Previsto no mês</div><div class="val">${reais(d.previsto_mes_centavos)}</div></div>
+      <div class="numero ${d.vencido_centavos ? "alerta" : ""}"><div class="rot">Em atraso</div><div class="val">${reais(d.vencido_centavos)}</div></div>
+    </div>
+    <div class="cartao"><h2>Precisam de atenção</h2><p class="sub">Toque no WhatsApp para falar com a família.</p>
+      <div class="lista" id="atencao"></div></div>
+    <div class="cartao"><h2>Funil de alunos</h2><p class="sub">Da primeira conversa até o aluno ativo.</p>
+      <div class="funil">${funil.map((f) => `<div class="linha-f"><span>${esc(ETAPAS[f.etapa]?.[0] ?? f.etapa)}</span>
+        <div><div class="barra ${["pendencia_financeira", "risco_evasao"].includes(f.etapa) ? "alerta" : ["aguardando_pagamento", "inscricao_recebida"].includes(f.etapa) ? "amarela" : ""}" style="width:${Math.max(3, f.total / max * 100)}%"></div></div>
+        <strong>${f.total}</strong></div>`).join("")}</div></div>`;
+
+  const itens = [
+    ...vencidas.map((c) => ({ t: c.aluno, s: `Mensalidade vencida há ${c.dias_atraso} dias · ${reais(c.total_atualizado_centavos)}`, chip: "vermelho", rot: "Atraso", tel: c.contato_telefone, msg: mensagemCobranca(c) })),
+    ...semPagar.map((c) => ({ t: c.aluno, s: `Inscreveu-se e ainda não pagou a taxa de matrícula`, chip: "amarelo", rot: "Inscrição", tel: c.contato_telefone, msg: mensagemCobranca(c) })),
+    ...risco.map((a) => ({ t: a.nome, s: "Faltou 3 vezes ou mais nas últimas 4 semanas", chip: "vermelho", rot: "Faltas", tel: a.telefone,
+      msg: `Olá! Aqui é do JAM Studio. Sentimos falta de ${primeiroNome(a.nome)} nas últimas aulas. Está tudo bem? Se precisar de algo, estamos por aqui!` })),
+  ];
+  $("#atencao").innerHTML = itens.length ? itens.map((i) => `<div class="item"><div><div class="prin">${esc(i.t)} <span class="chip ${i.chip}">${i.rot}</span></div>
+    <div class="sec">${esc(i.s)}</div></div>${i.tel ? `<a class="mini zap" target="_blank" rel="noopener" href="${esc(linkZap(i.tel, i.msg))}">WhatsApp</a>` : ""}</div>`).join("")
+    : `<div class="vazio">Tudo em dia por aqui.</div>`;
+}
+
+let filtroCob = "abertas";
+async function telaCobrancas() {
+  const filtros = { abertas: "situacao=eq.aberta", vencidas: "situacao=eq.vencida", pagas: "situacao=eq.paga", todas: "" };
+  const lista = await ler("vw_cobrancas", `${filtros[filtroCob]}${filtros[filtroCob] ? "&" : ""}order=vencimento`);
+  const semLink = lista.filter((c) => !c.link_pagamento && c.situacao !== "paga" && c.situacao !== "cancelada");
+  area.innerHTML = `
+    <div class="cabeca"><div><div class="etapa-texto">Financeiro</div><h1>Cobranças</h1></div>
+      <button class="mini amarelo" id="b-gerar">Gerar mensalidades do mês</button></div>
+    <div class="filtros">${Object.keys(filtros).map((f) => `<button data-f="${f}" class="${f === filtroCob ? "ativo" : ""}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
+    ${semLink.length ? `<div class="aviso info">${semLink.length} cobrança(s) sem link de pagamento. <button class="mini" id="b-links">Gerar links</button></div>` : ""}
+    <div class="lista">${lista.map((c) => `
+      <div class="item"><div>
+        <div class="prin">${esc(c.aluno)} ${c.situacao === "vencida" ? `<span class="chip vermelho">Vencida há ${c.dias_atraso} dias</span>` : c.situacao === "paga" ? '<span class="chip verde">Paga</span>' : ""}</div>
+        <div class="sec">${esc(c.descricao.replace(" — JAM Studio", ""))} · vence ${dataBR(c.vencimento)} · ${esc(c.contato_nome)}</div></div>
+        <div class="val">${reais(c.situacao === "paga" ? c.valor_liquido_centavos : c.total_atualizado_centavos)}${c.encargos_centavos ? `<div class="sec">inclui ${reais(c.encargos_centavos)} de multa e juros</div>` : ""}</div>
+        ${c.situacao === "paga" ? "" : `<div class="acoes-item">
+          ${c.link_pagamento ? `<a class="mini zap" target="_blank" rel="noopener" href="${esc(linkZap(c.contato_telefone, mensagemCobranca(c)))}">WhatsApp</a>` : ""}
+          <button class="mini" data-pagar="${esc(c.id)}">Recebi</button></div>`}
+      </div>`).join("") || '<div class="vazio">Nenhuma cobrança aqui.</div>'}</div>`;
+
+  area.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => { filtroCob = b.dataset.f; telaCobrancas(); });
+  $("#b-links")?.addEventListener("click", async (e) => {
+    e.target.disabled = true; e.target.textContent = "Gerando...";
+    try { await funcao("gerar-link-pagamento", { cobranca_ids: semLink.map((c) => c.id) }); await telaCobrancas(); aviso("Links gerados. Agora é só mandar pelo WhatsApp."); }
+    catch (err) { aviso(err.message, "erro"); e.target.disabled = false; }
+  });
+  $("#b-gerar").onclick = () => dialogo(`<h2>Gerar mensalidades</h2><p class="sub">Cria as cobranças do mês passado (aula primeiro, pagamento depois) para todos os alunos ativos, com pacote e desconto familiar. Quem já tem cobrança do mês não recebe outra.</p>`,
+    async () => { const n = await rpc("gerar_mensalidades", {}); await telaCobrancas(); aviso(n ? `${n} mensalidade(s) criada(s).` : "Nenhuma mensalidade nova: todas já estavam criadas."); });
+  area.querySelectorAll("[data-pagar]").forEach((b) => b.onclick = () => {
+    const c = lista.find((x) => x.id === b.dataset.pagar);
+    dialogo(`<h2>Registrar pagamento</h2><p class="sub">${esc(c.aluno)} · ${esc(c.descricao.replace(" — JAM Studio", ""))}</p>
+      <div class="campo"><label for="d-valor">Valor recebido (R$)</label><input id="d-valor" type="text" inputmode="decimal" value="${(c.total_atualizado_centavos / 100).toFixed(2).replace(".", ",")}"></div>
+      <div class="campo"><label for="d-forma">Forma</label><select id="d-forma" class="busca"><option value="pix">PIX direto na conta</option><option value="dinheiro">Dinheiro</option><option value="cartao">Cartão</option><option value="transferencia">Transferência</option><option value="outro">Outro</option></select></div>`,
+      async (f) => {
+        const centavos = Math.round(Number(f.querySelector("#d-valor").value.replace(/\./g, "").replace(",", ".")) * 100);
+        if (!(centavos > 0)) throw new Error("Informe um valor válido.");
+        await rpc("registrar_pagamento_manual", { p_cobranca: c.id, p_valor: centavos, p_forma: f.querySelector("#d-forma").value });
+        await telaCobrancas(); aviso("Pagamento registrado.");
+      });
+  });
+}
+
+let filtroAluno = "todos", buscaAluno = "";
+async function telaAlunos() {
+  const filtros = { todos: "", ativos: "etapa=in.(ativo,matricula_confirmada,pendencia_financeira,risco_evasao)", interessados: "etapa=in.(interessado,inscricao_iniciada,inscricao_recebida,aguardando_pagamento)", inativos: "etapa=eq.inativo" };
+  const lista = await ler("alunos", `${filtros[filtroAluno]}${filtros[filtroAluno] ? "&" : ""}${buscaAluno ? `nome=ilike.*${encodeURIComponent(buscaAluno)}*&` : ""}order=nome`);
+  area.innerHTML = `
+    <div class="cabeca"><div><div class="etapa-texto">CRM</div><h1>Alunos</h1></div>
+      <a class="mini amarelo" href="/inscricao.html?origem=cadastro%20pelo%20JAM" target="_blank" rel="noopener">Nova inscrição</a></div>
+    <input class="busca" id="busca" type="search" placeholder="Buscar pelo nome" value="${esc(buscaAluno)}">
+    <div class="filtros">${Object.keys(filtros).map((f) => `<button data-f="${f}" class="${f === filtroAluno ? "ativo" : ""}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
+    <div class="lista">${lista.map((a) => `<div class="item"><div><div class="prin"><a href="#" data-ficha="${esc(a.id)}" style="color:inherit">${esc(a.nome)}</a> ${chipEtapa(a.etapa)}</div>
+      <div class="sec">${esc([a.turma, a.email].filter(Boolean).join(" · "))}</div></div>
+      ${a.telefone ? `<a class="mini zap" target="_blank" rel="noopener" href="${esc(linkZap(a.telefone, `Olá, ${primeiroNome(a.nome)}! Aqui é do JAM Studio.`))}">WhatsApp</a>` : ""}</div>`).join("")
+      || '<div class="vazio">Nenhum aluno encontrado.</div>'}</div>`;
+  area.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => { filtroAluno = b.dataset.f; telaAlunos(); });
+  area.querySelectorAll("[data-ficha]").forEach((l) => l.onclick = (e) => { e.preventDefault(); fichaAluno(l.dataset.ficha); });
+  let t; $("#busca").oninput = (e) => { clearTimeout(t); t = setTimeout(() => { buscaAluno = e.target.value.trim(); telaAlunos().then(() => { const i = $("#busca"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 350); };
+}
+
+async function telaChamada() {
+  const admin = usuario().papel === "admin";
+  const hoje = hojeISO();
+  const d14 = new Date(); d14.setDate(d14.getDate() - 14);
+  const desde = `${d14.getFullYear()}-${String(d14.getMonth() + 1).padStart(2, "0")}-${String(d14.getDate()).padStart(2, "0")}`;
+  const todas = await ler("aulas", `select=id,data,hora_inicio,hora_fim,situacao,tipo,motivo_cancelamento,turma_id,turmas(nome),professores(nome),frequencias(situacao)&data=gte.${desde}&data=lte.${hoje}&order=data.desc,hora_inicio`);
+  const deHoje = todas.filter((a) => a.data === hoje).sort((x, y) => x.hora_inicio.localeCompare(y.hora_inicio));
+  const passadas = todas.filter((a) => a.data < hoje);
+  const semChamada = passadas.filter((a) => a.situacao === "prevista");
+  const cont = (a, s) => (a.frequencias ?? []).filter((f) => f.situacao === s).length;
+  const status = (a) => a.situacao === "realizada" ? `<span class="chip verde">Chamada feita · ${cont(a, "presente")} presentes</span>`
+    : a.situacao === "cancelada" ? `<span class="chip vermelho">Cancelada</span>`
+    : a.data < hoje ? `<span class="chip vermelho">Chamada não feita</span>` : `<span class="chip">Prevista</span>`;
+  const linha = (a, comBotoes) => `<div class="item"><div>
+      <div class="prin">${esc(a.turmas?.nome)}${a.tipo === "reposicao" ? ' <span class="chip amarelo">Reposição</span>' : ""}</div>
+      <div class="sec">${a.data !== hoje ? dataBR(a.data) + " · " : ""}${a.hora_inicio.slice(0, 5)} às ${a.hora_fim.slice(0, 5)}${admin && a.professores?.nome ? " · " + esc(primeiroNome(a.professores.nome)) : ""}
+        ${a.situacao === "realizada" && (cont(a, "falta") + cont(a, "falta_justificada")) ? ` · ${cont(a, "falta")} faltas${cont(a, "falta_justificada") ? `, ${cont(a, "falta_justificada")} justificadas` : ""}` : ""}
+        ${a.situacao === "cancelada" && a.motivo_cancelamento ? " · " + esc(a.motivo_cancelamento) : ""}</div></div>
+      ${comBotoes && a.situacao === "prevista"
+        ? `<div class="acoes-item"><button class="mini amarelo" data-aula="${esc(a.id)}">Fazer chamada</button>${a.data === hoje ? `<button class="mini" data-cancelar="${esc(a.id)}">Cancelar aula</button>` : ""}</div>`
+        : status(a)}</div>`;
+
+  area.innerHTML = `<div class="cabeca"><div><div class="etapa-texto">${new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}</div>
+      <h1>${admin ? "Aulas e chamadas" : "Aulas de hoje"}</h1></div></div>
+    ${admin ? `<div class="numeros">
+      <div class="numero destaque"><div class="rot">Aulas hoje</div><div class="val">${deHoje.length}</div></div>
+      <div class="numero"><div class="rot">Chamadas feitas (14 dias)</div><div class="val">${passadas.filter((a) => a.situacao === "realizada").length}</div></div>
+      <div class="numero ${semChamada.length ? "alerta" : ""}"><div class="rot">Sem chamada (14 dias)</div><div class="val">${semChamada.length}</div></div>
+      <div class="numero"><div class="rot">Canceladas (14 dias)</div><div class="val">${passadas.filter((a) => a.situacao === "cancelada").length}</div></div></div>` : ""}
+    <div class="lista">${deHoje.map((a) => linha(a, true)).join("") || `<div class="vazio">Nenhuma aula ${admin ? "" : "sua "}hoje.</div>`}</div>
+    ${semChamada.length ? `<div class="cartao" style="margin-top:16px"><h2>Chamadas pendentes</h2><p class="sub">Aulas que já passaram e ainda não têm chamada. Dá para fazer agora.</p>
+      <div class="lista">${semChamada.map((a) => linha(a, true)).join("")}</div></div>` : ""}
+    <div class="cartao" style="margin-top:16px"><h2>Últimos 14 dias</h2>
+      <div class="lista">${passadas.filter((a) => a.situacao !== "prevista").map((a) => linha(a, false)).join("") || '<div class="vazio">Sem aulas no período.</div>'}</div></div>`;
+
+  area.querySelectorAll("[data-aula]").forEach((b) => b.onclick = () => fazerChamada(todas.find((a) => a.id === b.dataset.aula)));
+  area.querySelectorAll("[data-cancelar]").forEach((b) => b.onclick = () => dialogo(
+    `<h2>Cancelar aula</h2><p class="sub">${admin ? "A aula aparece em Turmas para marcar a reposição." : "Os administradores veem o cancelamento e podem marcar uma reposição."}</p>
+     <div class="campo"><label for="d-motivo">Motivo</label><input id="d-motivo" type="text" placeholder="Ex.: professor doente"></div>`,
+    async (f) => {
+      const motivo = f.querySelector("#d-motivo").value.trim();
+      if (!motivo) throw new Error("Informe o motivo.");
+      await rpc("cancelar_aula", { p_aula: b.dataset.cancelar, p_motivo: motivo }); await telaChamada(); aviso("Aula cancelada.");
+    }));
+}
+
+async function fazerChamada(aula) {
+  const alunos = await rpc("alunos_da_turma", { p_turma: aula.turma_id, p_data: aula.data });
+  const estado = Object.fromEntries(alunos.map((a) => [a.aluno_id, "presente"]));
+  const ciclo = { presente: "falta", falta: "justificada", justificada: "presente" };
+  const rotulo = { presente: "Presente", falta: "Faltou", justificada: "Justificada" };
+  area.innerHTML = `<div class="cabeca"><div><div class="etapa-texto">${aula.hora_inicio.slice(0, 5)} · chamada</div><h1>${esc(aula.turmas?.nome)}</h1></div></div>
+    <p class="sub">Todos começam como presentes. Toque em quem faltou (toque de novo para falta justificada).</p>
+    <div class="lista">${alunos.map((a) => `<div class="chamada-aluno" data-id="${esc(a.aluno_id)}"><div><div class="prin">${esc(a.nome)}</div>
+      <div class="sec">${a.idade ?? ""} anos${a.contato_emergencia_telefone ? ` · emergência: ${esc(a.contato_emergencia_nome ?? "")} ${esc(fone(a.contato_emergencia_telefone))}` : ""}</div></div>
+      <button class="estado" type="button">Presente</button></div>`).join("") || '<div class="vazio">Nenhum aluno matriculado nesta turma.</div>'}</div>
+    <div class="acoes"><button class="botao secundario" id="b-voltar">Voltar</button><button class="botao principal" id="b-salvar">Salvar chamada</button></div>`;
+  area.querySelectorAll(".chamada-aluno").forEach((el) => el.querySelector(".estado").onclick = () => {
+    const id = el.dataset.id; estado[id] = ciclo[estado[id]];
+    el.className = "chamada-aluno " + (estado[id] === "presente" ? "" : estado[id] === "falta" ? "falta" : "justificada");
+    el.querySelector(".estado").textContent = rotulo[estado[id]];
+  });
+  $("#b-voltar").onclick = telaChamada;
+  $("#b-salvar").onclick = async (e) => {
+    e.target.disabled = true; e.target.textContent = "Salvando...";
+    try {
+      await rpc("registrar_chamada", { p_aula: aula.id,
+        p_faltas: Object.keys(estado).filter((k) => estado[k] === "falta"),
+        p_justificadas: Object.keys(estado).filter((k) => estado[k] === "justificada") });
+      await telaChamada(); aviso(`Chamada salva: ${Object.values(estado).filter((v) => v === "presente").length} presentes.`);
+    } catch (err) { aviso(err.message, "erro"); e.target.disabled = false; e.target.textContent = "Salvar chamada"; }
+  };
+}
+
+const SIT_MAT = { pendente: ["Aguardando taxa", "amarelo"], ativa: ["Ativa", "verde"], trancada: ["Pausada", "amarelo"], cancelada: ["Encerrada", ""] };
+const TIPO_INT = { whatsapp: "WhatsApp", ligacao: "Ligação", visita: "Visita", email: "E-mail", nota: "Anotação" };
+async function fichaAluno(id) {
+  const [[a], mats, cobs, hist, ints, resps] = await Promise.all([
+    ler("alunos", `id=eq.${id}`),
+    ler("matriculas", `select=id,situacao,data_inicio,data_fim,turma_id,turmas(nome)&aluno_id=eq.${id}&order=data_inicio.desc`),
+    ler("vw_cobrancas", `aluno_id=eq.${id}&order=vencimento.desc`),
+    ler("historico_etapas", `aluno_id=eq.${id}&order=criado_em.desc`),
+    ler("interacoes", `aluno_id=eq.${id}&order=criado_em.desc`),
+    ler("aluno_responsaveis", `select=parentesco,responsaveis(nome,telefone,email)&aluno_id=eq.${id}`),
+  ]);
+  const r = resps[0]?.responsaveis;
+  area.innerHTML = `
+    <button class="limpar" id="b-volta">← Voltar para alunos</button>
+    <div class="cabeca"><div><div class="etapa-texto">Ficha do aluno</div><h1>${esc(a.nome)}</h1><div style="margin-top:6px">${chipEtapa(a.etapa)}</div></div>
+      ${(r?.telefone || a.telefone) ? `<a class="mini zap" target="_blank" rel="noopener" href="${esc(linkZap(r?.telefone || a.telefone, `Olá, ${primeiroNome(r?.nome || a.nome)}! Aqui é do JAM Studio.`))}">WhatsApp</a>` : ""}</div>
+    <div class="cartao"><h2>Dados</h2>
+      <p class="sec">${esc([a.data_nascimento ? `Nascimento ${dataBR(a.data_nascimento)}` : "", fone(a.telefone), a.email, a.endereco].filter(Boolean).join(" · "))}</p>
+      ${r ? `<p class="sec"><strong>Responsável:</strong> ${esc(r.nome)}${resps[0].parentesco ? ` (${esc(resps[0].parentesco)})` : ""} · ${esc(fone(r.telefone))} · ${esc(r.email ?? "")}</p>` : ""}
+      <p class="sec"><strong>Vencimento:</strong> todo dia ${a.dia_vencimento ?? 10} <button class="limpar" id="b-venc">alterar</button></p></div>
+    <div class="cartao"><div class="cabeca"><h2>Turmas</h2><button class="mini amarelo" id="b-mat">Matricular em turma</button></div>
+      <div class="lista">${mats.map((m) => `<div class="item"><div><div class="prin">${esc(m.turmas?.nome)} <span class="chip ${SIT_MAT[m.situacao][1]}">${SIT_MAT[m.situacao][0]}</span></div>
+        <div class="sec">desde ${dataBR(m.data_inicio)}${m.data_fim ? ` até ${dataBR(m.data_fim)}` : ""}</div></div>
+        <div class="acoes-item">${m.situacao === "ativa" ? `<button class="mini" data-pausar="${m.id}">Pausar</button>` : ""}
+          ${m.situacao === "trancada" ? `<button class="mini" data-retomar="${m.id}">Retomar</button>` : ""}
+          ${["ativa", "trancada", "pendente"].includes(m.situacao) ? `<button class="mini" data-encerrar="${m.id}">Encerrar</button>` : ""}</div></div>`).join("") || '<div class="vazio">Sem turmas.</div>'}</div></div>
+    <div class="cartao"><h2>Cobranças</h2><div class="lista">${cobs.map((c) => `<div class="item"><div><div class="prin">${esc(c.descricao.replace(" — JAM Studio", ""))}</div>
+      <div class="sec">vence ${dataBR(c.vencimento)}</div></div><div class="val">${reais(c.situacao === "paga" ? c.valor_liquido_centavos : c.total_atualizado_centavos)}
+      <span class="chip ${c.situacao === "paga" ? "verde" : c.situacao === "vencida" ? "vermelho" : ""}">${c.situacao}</span></div></div>`).join("") || '<div class="vazio">Nenhuma cobrança.</div>'}</div></div>
+    <div class="cartao"><div class="cabeca"><h2>Histórico e anotações</h2><button class="mini" id="b-nota">Nova anotação</button></div>
+      <div class="lista">${[...ints.map((i) => ({ q: i.criado_em, t: `<strong>${TIPO_INT[i.tipo] ?? i.tipo}:</strong> ${esc(i.descricao)}` })),
+        ...hist.map((h) => ({ q: h.criado_em, t: `Etapa: ${esc(ETAPAS[h.etapa_nova]?.[0] ?? h.etapa_nova)}` }))]
+        .sort((x, y) => y.q.localeCompare(x.q)).map((x) => `<div class="item"><div class="sec">${dataBR(x.q)}</div><div style="flex:1">${x.t}</div></div>`).join("") || '<div class="vazio">Sem registros.</div>'}</div></div>`;
+
+  $("#b-volta").onclick = telaAlunos;
+  const recarregar = () => fichaAluno(id);
+  $("#b-venc").onclick = () => dialogo(`<h2>Dia de vencimento</h2><p class="sub">Vale para as próximas mensalidades deste aluno.</p>
+    <div class="campo"><label for="d-dia">Dia do mês (1 a 28)</label><input id="d-dia" type="text" inputmode="numeric" value="${a.dia_vencimento ?? 10}"></div>`,
+    async (f) => { const d = Number(f.querySelector("#d-dia").value); if (!(d >= 1 && d <= 28)) throw new Error("Escolha um dia de 1 a 28.");
+      await alterar("alunos", `id=eq.${id}`, { dia_vencimento: d }); await recarregar(); aviso("Vencimento alterado."); });
+  $("#b-mat").onclick = async () => {
+    const turmas = await ler("turmas", "ativa=eq.true&order=nome");
+    dialogo(`<h2>Matricular em turma</h2><div class="campo"><label for="d-turma">Turma</label><select id="d-turma" class="busca">${turmas.map((t) => `<option value="${esc(t.id)}">${esc(t.nome)}</option>`).join("")}</select></div>
+      <label class="aceite"><input type="checkbox" id="d-taxa"><span>Cobrar taxa de matrícula (só para quem nunca pagou)</span></label>`,
+      async (f) => { await rpc("matricular_aluno", { p_aluno: id, p_turma: f.querySelector("#d-turma").value, p_cobrar_taxa: f.querySelector("#d-taxa").checked });
+        await recarregar(); aviso("Matrícula feita. A mensalidade passa a contar esta turma."); });
+  };
+  area.querySelectorAll("[data-pausar]").forEach((b) => b.onclick = () => dialogo(`<h2>Pausar matrícula</h2><p class="sub">O aluno mantém a vaga e não paga os meses inteiros de pausa. O mês de hoje é cobrado normalmente.</p>
+    <div class="campo"><label for="d-mot">Motivo</label><input id="d-mot" type="text" placeholder="Ex.: viagem, lesão"></div>`,
+    async (f) => { await rpc("pausar_matricula", { p_matricula: b.dataset.pausar, p_motivo: f.querySelector("#d-mot").value.trim() || null }); await recarregar(); aviso("Matrícula pausada."); }));
+  area.querySelectorAll("[data-retomar]").forEach((b) => b.onclick = () => dialogo(`<h2>Retomar matrícula</h2><p class="sub">O aluno volta para a lista de chamada hoje. O mês da volta é cobrado inteiro.</p>`,
+    async () => { await rpc("retomar_matricula", { p_matricula: b.dataset.retomar }); await recarregar(); aviso("Matrícula retomada."); }));
+  area.querySelectorAll("[data-encerrar]").forEach((b) => b.onclick = () => dialogo(`<h2>Encerrar matrícula</h2><p class="sub">O mês atual ainda é cobrado (aula primeiro, pagamento depois). A turma libera a vaga.</p>
+    <div class="campo"><label for="d-mot">Motivo da saída</label><input id="d-mot" type="text" placeholder="Ex.: mudou de cidade"></div>`,
+    async (f) => { const m = f.querySelector("#d-mot").value.trim(); if (!m) throw new Error("Informe o motivo: ele ajuda no recontato.");
+      await rpc("cancelar_matricula", { p_matricula: b.dataset.encerrar, p_motivo: m }); await recarregar(); aviso("Matrícula encerrada."); }));
+  $("#b-nota").onclick = () => dialogo(`<h2>Nova anotação</h2>
+    <div class="campo"><label for="d-tipo">Tipo</label><select id="d-tipo" class="busca">${Object.entries(TIPO_INT).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>
+    <div class="campo"><label for="d-txt">O que aconteceu</label><input id="d-txt" type="text" placeholder="Ex.: mãe avisou que paga sexta"></div>`,
+    async (f) => { const t = f.querySelector("#d-txt").value.trim(); if (!t) throw new Error("Escreva a anotação.");
+      await inserir("interacoes", { aluno_id: id, tipo: f.querySelector("#d-tipo").value, descricao: t, autor_id: usuario().id }); await recarregar(); });
+}
+
+async function telaTurmas() {
+  const [turmas, canceladas, reposicoes, profs] = await Promise.all([
+    ler("turmas", "select=id,nome,capacidade,ativa,turma_professores(professores(nome)),matriculas(situacao)&order=nome"),
+    ler("aulas", "select=id,data,hora_inicio,hora_fim,motivo_cancelamento,turmas(nome)&situacao=eq.cancelada&order=data.desc&limit=30"),
+    ler("aulas", "select=reposicao_de&tipo=eq.reposicao"),
+    ler("professores", "select=id,nome,email,perfil_id&ativo=eq.true&order=nome"),
+  ]);
+  const jaRepostas = new Set(reposicoes.map((r) => r.reposicao_de));
+  const pendentes = canceladas.filter((a) => !jaRepostas.has(a.id));
+  area.innerHTML = `
+    <div class="cabeca"><div><div class="etapa-texto">Pedagógico</div><h1>Turmas</h1></div></div>
+    ${pendentes.length ? `<div class="cartao"><h2>Aulas canceladas sem reposição</h2><div class="lista">${pendentes.map((a) => `<div class="item"><div>
+      <div class="prin">${esc(a.turmas?.nome)} · ${dataBR(a.data)}</div><div class="sec">${esc(a.motivo_cancelamento ?? "")}</div></div>
+      <button class="mini amarelo" data-repor="${esc(a.id)}" data-h1="${a.hora_inicio.slice(0, 5)}" data-h2="${a.hora_fim.slice(0, 5)}">Marcar reposição</button></div>`).join("")}</div></div>` : ""}
+    <div class="lista">${turmas.map((t) => { const n = (t.matriculas ?? []).filter((m) => ["ativa", "pendente", "trancada"].includes(m.situacao)).length;
+      return `<div class="item"><div><div class="prin">${esc(t.nome)} ${n >= t.capacidade ? '<span class="chip vermelho">Lotada</span>' : ""}</div>
+      <div class="sec">${esc((t.turma_professores ?? []).map((x) => x.professores?.nome).join(", ") || "sem professor")}</div></div>
+      <div class="val">${n}/${t.capacidade ?? "∞"} <span class="sec">alunos</span></div></div>`; }).join("")}</div>
+    <div class="cartao" style="margin-top:16px"><h2>Equipe e acessos</h2><p class="sub">Quem recebe convite cria a própria senha pelo e-mail.</p>
+      <div class="lista">${profs.map((p) => `<div class="item"><div><div class="prin">${esc(p.nome)}</div><div class="sec">${esc(p.email ?? "sem e-mail")}</div></div>
+        ${p.perfil_id ? '<span class="chip verde">Com acesso</span>' : `<button class="mini" data-convidar="${esc(p.id)}" data-nome="${esc(p.nome)}">Convidar</button>`}</div>`).join("")}</div></div>`;
+
+  area.querySelectorAll("[data-repor]").forEach((b) => b.onclick = () => dialogo(`<h2>Marcar reposição</h2>
+    <div class="campo"><label for="d-data">Data</label><input id="d-data" type="date"></div>
+    <div class="dupla"><div class="campo"><label for="d-h1">Início</label><input id="d-h1" type="text" value="${b.dataset.h1}"></div>
+    <div class="campo"><label for="d-h2">Fim</label><input id="d-h2" type="text" value="${b.dataset.h2}"></div></div>`,
+    async (f) => { const d = f.querySelector("#d-data").value; if (!d) throw new Error("Escolha a data.");
+      await rpc("criar_reposicao", { p_aula_cancelada: b.dataset.repor, p_data: d, p_hora_inicio: f.querySelector("#d-h1").value, p_hora_fim: f.querySelector("#d-h2").value });
+      await telaTurmas(); aviso("Reposição marcada. Ela aparece na chamada do dia."); }));
+  area.querySelectorAll("[data-convidar]").forEach((b) => b.onclick = () => dialogo(`<h2>Convidar ${esc(b.dataset.nome)}</h2>
+    <div class="campo"><label for="d-email">E-mail</label><input id="d-email" type="email" placeholder="o e-mail que a pessoa já usa"></div>
+    <div class="campo"><label for="d-papel">Acesso</label><select id="d-papel" class="busca"><option value="professor">Professor: só as próprias turmas</option><option value="admin">Administrador: tudo</option></select></div>`,
+    async (f) => { const email = f.querySelector("#d-email").value.trim(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Informe um e-mail válido.");
+      await funcao("convidar-usuario", { email, nome: b.dataset.nome, papel: f.querySelector("#d-papel").value, professor_id: b.dataset.convidar });
+      await telaTurmas(); aviso("Convite enviado. A pessoa recebe um e-mail para criar a senha."); }));
+}
+
+const TELAS = { inicio: ["Início", telaInicio], cobrancas: ["Cobranças", telaCobrancas], alunos: ["Alunos", telaAlunos], turmas: ["Turmas", telaTurmas], chamada: ["Chamada", telaChamada] };
+const permitidas = () => usuario()?.papel === "admin" ? ["inicio", "cobrancas", "alunos", "turmas", "chamada"] : ["chamada"];
+
+async function abrir() {
+  const telas = permitidas();
+  const atual = telas.includes(location.hash.slice(1)) ? location.hash.slice(1) : telas[0];
+  $("#menu").innerHTML = telas.map((t) => `<a href="#${t}" class="${t === atual ? "ativo" : ""}">${ICONES[t]}<span>${TELAS[t][0]}</span></a>`).join("")
+    + `<div class="quem">${esc(usuario().nome)}<br><button id="b-sair">Sair</button></div>`;
+  $("#b-sair").onclick = () => { sair(); location.hash = ""; iniciar(); };
+  area.innerHTML = '<div class="vazio">Carregando...</div>';
+  try { await TELAS[atual][1](); } catch (e) { area.innerHTML = ""; aviso(e.message, "erro"); }
+}
+
+function iniciar() {
+  const u = usuario();
+  $("#tela-login").classList.toggle("oculto", !!u);
+  $("#tela-painel").classList.toggle("oculto", !u);
+  if (u) { $("#saudacao").textContent = u.papel === "admin" ? "Administração" : "Professor(a)"; abrir(); }
+}
+
+function telaCriarSenha(tipo) {
+  $("#tela-login").classList.remove("oculto");
+  $("#form-login").innerHTML = `<h2>${tipo === "invite" ? "Bem-vindo(a) ao JAM!" : "Nova senha"}</h2>
+    <p class="sub">Crie sua senha para entrar no sistema. Use pelo menos 8 caracteres.</p>
+    <div class="campo"><label for="s1">Senha</label><input id="s1" type="password" autocomplete="new-password"></div>
+    <div class="campo"><label for="s2">Repita a senha</label><input id="s2" type="password" autocomplete="new-password"></div>
+    <div class="aviso erro oculto" id="erro-login" role="alert"></div>
+    <div class="acoes"><button class="botao principal" type="submit" id="b-entrar">Salvar e entrar</button></div>`;
+  $("#form-login").onsubmit = async (e) => {
+    e.preventDefault();
+    const s1 = $("#s1").value, s2 = $("#s2").value, erro = $("#erro-login");
+    if (s1.length < 8 || s1 !== s2) { erro.textContent = s1.length < 8 ? "A senha precisa ter pelo menos 8 caracteres." : "As senhas não são iguais."; erro.classList.remove("oculto"); return; }
+    try { await definirSenha(s1); location.reload(); } catch (err) { erro.textContent = err.message; erro.classList.remove("oculto"); }
+  };
+}
+
+$("#form-login").onsubmit = async (e) => {
+  e.preventDefault();
+  const b = $("#b-entrar"); b.disabled = true; $("#erro-login").classList.add("oculto");
+  try { await entrar($("#l-email").value.trim(), $("#l-senha").value); iniciar(); }
+  catch (err) { $("#erro-login").textContent = err.message; $("#erro-login").classList.remove("oculto"); }
+  b.disabled = false;
+};
+window.addEventListener("hashchange", () => usuario() && abrir());
+
+$("#form-login").insertAdjacentHTML("beforeend", '<button type="button" class="limpar" id="b-esqueci">Esqueci minha senha</button>');
+$("#b-esqueci").onclick = async () => {
+  const email = $("#l-email").value.trim(), erro = $("#erro-login");
+  if (!email) { erro.textContent = "Digite seu e-mail acima e toque de novo em \"Esqueci minha senha\"."; erro.className = "aviso erro"; return; }
+  await esqueciSenha(email).catch(() => {});
+  erro.textContent = "Se este e-mail tiver acesso, chega em instantes um link para criar uma nova senha."; erro.className = "aviso ok";
+};
+
+if (DEMO) {
+  $("#faixa-demo").classList.remove("oculto");
+  $("#dica-login").textContent = "Demonstração: qualquer e-mail entra como administradora. Para ver a tela do professor, use um e-mail que comece com \"prof\".";
+}
+const tipoLink = lerLinkDoEmail();
+if (tipoLink) telaCriarSenha(tipoLink); else iniciar();

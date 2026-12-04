@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>JAM Studio — Painel</title>
+  <meta name="theme-color" content="#0079BA">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/marca/favicon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/marca/icone-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="stylesheet" href="/assets/estilo.css">
+</head>
+<body>
+  <div id="faixa-demo" class="demo-faixa oculto">Modo demonstração: dados inventados, nada é salvo.</div>
+
+  <section id="tela-login" class="login oculto">
+    <img src="/marca/logo-empilhado-azul.svg" alt="JAM Studio">
+    <form class="cartao" id="form-login" novalidate>
+      <h2>Entrar no sistema</h2>
+      <p class="sub" id="dica-login">Use seu e-mail e senha.</p>
+      <div class="campo"><label for="l-email">E-mail</label><input id="l-email" type="email" autocomplete="username" required></div>
+      <div class="campo"><label for="l-senha">Senha</label><input id="l-senha" type="password" autocomplete="current-password"></div>
+      <div class="aviso erro oculto" id="erro-login" role="alert"></div>
+      <div class="acoes"><button class="botao principal" type="submit" id="b-entrar">Entrar</button></div>
+    </form>
+  </section>
+
+  <div id="tela-painel" class="oculto">
+    <header class="topo">
+      <img src="/marca/logo-horizontal-branco.svg" alt="JAM Studio">
+      <span class="rotulo" id="saudacao"></span>
+    </header>
+    <div class="painel">
+      <nav class="menu" id="menu"></nav>
+      <main class="area" id="area" aria-live="polite"></main>
+    </div>
+  </div>
+
+  <dialog id="dialogo"><form method="dialog" id="dialogo-form"></form></dialog>
+
+  <script type="module" src="/assets/painel.js"></script>
+</body>
+</html>
