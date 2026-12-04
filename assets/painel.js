@@ -452,6 +452,29 @@ ${registro}</body></html>`);
   w.document.close();
 }
 
+async function turmaAlunos(id) {
+  const [[t], mats, hs] = await Promise.all([
+    ler("turmas", `select=id,nome,capacidade,turma_professores(professores(nome))&id=eq.${id}`),
+    ler("matriculas", `select=id,situacao,data_inicio,alunos(id,nome,data_nascimento,telefone)&turma_id=eq.${id}&situacao=in.(ativa,trancada,pendente)`),
+    ler("horarios", `turma_id=eq.${id}&order=dia_semana`),
+  ]);
+  const DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+  const idade = (d) => d ? Math.floor((Date.now() - new Date(d + "T12:00:00")) / 31557600000) : null;
+  const ordem = { ativa: 0, pendente: 1, trancada: 2 };
+  mats.sort((x, y) => ordem[x.situacao] - ordem[y.situacao] || x.alunos.nome.localeCompare(y.alunos.nome));
+  area.innerHTML = `<button class="limpar" id="b-volta-t">← Voltar para turmas</button>
+    <div class="cabeca"><div><div class="etapa-texto">Turma</div><h1>${esc(t.nome)}</h1>
+      <p class="sub" style="margin:8px 0 0">${hs.map((h) => `${DIAS[h.dia_semana]} ${h.hora_inicio.slice(0, 5)}–${h.hora_fim.slice(0, 5)}`).join(" · ")}${(t.turma_professores ?? []).length ? " · " + esc(t.turma_professores.map((x) => x.professores?.nome).join(", ")) : ""}</p></div></div>
+    <div class="numeros"><div class="numero destaque"><div class="rot">Alunos ativos</div><div class="val">${mats.filter((m) => m.situacao === "ativa").length}</div></div>
+      <div class="numero"><div class="rot">Pausados</div><div class="val">${mats.filter((m) => m.situacao === "trancada").length}</div></div>
+      <div class="numero"><div class="rot">Vagas livres</div><div class="val">${t.capacidade ? Math.max(t.capacidade - mats.length, 0) : "∞"}</div></div></div>
+    <div class="lista">${mats.map((m) => `<div class="item"><div><div class="prin"><a href="#" data-ficha="${esc(m.alunos.id)}" style="color:inherit">${esc(m.alunos.nome)}</a> <span class="chip ${SIT_MAT[m.situacao][1]}">${SIT_MAT[m.situacao][0]}</span></div>
+      <div class="sec">${[idade(m.alunos.data_nascimento) != null ? idade(m.alunos.data_nascimento) + " anos" : "", "desde " + dataBR(m.data_inicio), fone(m.alunos.telefone)].filter(Boolean).join(" · ")}</div></div>
+      ${m.alunos.telefone ? `<a class="mini zap" target="_blank" rel="noopener" href="${esc(linkZap(m.alunos.telefone, `Olá, ${primeiroNome(m.alunos.nome)}! Aqui é do JAM Studio.`))}">WhatsApp</a>` : ""}</div>`).join("") || '<div class="vazio">Nenhum aluno nesta turma ainda.</div>'}</div>`;
+  $("#b-volta-t").onclick = telaTurmas;
+  area.querySelectorAll("[data-ficha]").forEach((l) => l.onclick = (e) => { e.preventDefault(); fichaAluno(l.dataset.ficha); });
+}
+
 async function telaTurmas() {
   const [turmas, canceladas, reposicoes, profs] = await Promise.all([
     ler("turmas", "select=id,nome,capacidade,ativa,publica,turma_professores(professores(nome)),matriculas(situacao)&order=nome"),
@@ -467,13 +490,14 @@ async function telaTurmas() {
       <div class="prin">${esc(a.turmas?.nome)} · ${dataBR(a.data)}</div><div class="sec">${esc(a.motivo_cancelamento ?? "")}</div></div>
       <button class="mini amarelo" data-repor="${esc(a.id)}" data-h1="${a.hora_inicio.slice(0, 5)}" data-h2="${a.hora_fim.slice(0, 5)}">Marcar reposição</button></div>`).join("")}</div></div>` : ""}
     <div class="lista">${turmas.map((t) => { const n = (t.matriculas ?? []).filter((m) => ["ativa", "pendente", "trancada"].includes(m.situacao)).length;
-      return `<div class="item"><div><div class="prin">${esc(t.nome)} ${t.publica === false ? '<span class="chip amarelo">Só equipe · seletiva</span>' : ""} ${n >= t.capacidade ? '<span class="chip vermelho">Lotada</span>' : ""}</div>
+      return `<div class="item"><div><div class="prin"><a href="#" data-turma="${esc(t.id)}" style="color:inherit">${esc(t.nome)}</a> ${t.publica === false ? '<span class="chip amarelo">Só equipe · seletiva</span>' : ""} ${n >= t.capacidade ? '<span class="chip vermelho">Lotada</span>' : ""}</div>
       <div class="sec">${esc((t.turma_professores ?? []).map((x) => x.professores?.nome).join(", ") || "sem professor")}</div></div>
       <div class="val">${n}/${t.capacidade ?? "∞"} <span class="sec">alunos</span></div></div>`; }).join("")}</div>
     <div class="cartao" style="margin-top:16px"><h2>Equipe e acessos</h2><p class="sub">Quem recebe convite cria a própria senha pelo e-mail.</p>
       <div class="lista">${profs.map((p) => `<div class="item"><div><div class="prin">${esc(p.nome)}</div><div class="sec">${esc(p.email ?? "sem e-mail")}</div></div>
         ${p.perfil_id ? '<span class="chip verde">Com acesso</span>' : `<button class="mini" data-convidar="${esc(p.id)}" data-nome="${esc(p.nome)}">Convidar</button>`}</div>`).join("")}</div></div>`;
 
+  area.querySelectorAll("[data-turma]").forEach((l) => l.onclick = (e) => { e.preventDefault(); turmaAlunos(l.dataset.turma); });
   $("#b-nova-turma").onclick = async () => {
     const mods = await ler("modalidades", "ativa=eq.true&order=nome");
     dialogo(`<h2>Nova turma</h2>
