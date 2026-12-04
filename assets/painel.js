@@ -239,6 +239,7 @@ async function fichaAluno(id) {
     ler("aluno_responsaveis", `select=parentesco,responsaveis(nome,telefone,email)&aluno_id=eq.${id}`),
   ]);
   const r = resps[0]?.responsaveis;
+  const contratos = await ler("contratos", `select=id,token,situacao,criado_em,assinado_em,assinante_nome,assinante_cpf,ip,user_agent,hash_sha256,texto,dados,assinatura_imagem,autoriza_imagem&aluno_id=eq.${id}&order=criado_em.desc`);
   area.innerHTML = `
     <button class="limpar" id="b-volta">← Voltar para alunos</button>
     <div class="cabeca"><div><div class="etapa-texto">Ficha do aluno</div><h1>${esc(a.nome)}</h1><div style="margin-top:6px">${chipEtapa(a.etapa)}</div></div>
@@ -253,6 +254,11 @@ async function fichaAluno(id) {
         <div class="acoes-item">${m.situacao === "ativa" ? `<button class="mini" data-pausar="${m.id}">Pausar</button>` : ""}
           ${m.situacao === "trancada" ? `<button class="mini" data-retomar="${m.id}">Retomar</button>` : ""}
           ${["ativa", "trancada", "pendente"].includes(m.situacao) ? `<button class="mini" data-encerrar="${m.id}">Encerrar</button>` : ""}</div></div>`).join("") || '<div class="vazio">Sem turmas.</div>'}</div></div>
+    <div class="cartao"><h2>Contrato</h2><div class="lista">${contratos.map((c) => `<div class="item"><div>
+      <div class="prin">Contrato ${c.situacao === "assinado" ? '<span class="chip verde">Assinado</span>' : c.situacao === "cancelado" ? '<span class="chip">Cancelado</span>' : '<span class="chip amarelo">Aguardando assinatura</span>'}</div>
+      <div class="sec">${c.assinado_em ? `assinado em ${new Date(c.assinado_em).toLocaleString("pt-BR")} por ${esc(c.assinante_nome)}` : `gerado em ${dataBR(c.criado_em)}`}</div></div>
+      <div class="acoes-item">${c.situacao === "pendente" && (r?.telefone || a.telefone) ? `<a class="mini zap" target="_blank" rel="noopener" href="${esc(linkZap(r?.telefone || a.telefone, `Olá, ${primeiroNome(r?.nome || a.nome)}! Aqui é do JAM Studio. Segue o link para ler e assinar o contrato: ${location.origin}/contrato.html?token=${c.token}`))}">Enviar link</a>` : ""}
+      <button class="mini" data-contrato="${esc(c.id)}">Ver contrato</button></div></div>`).join("") || '<div class="vazio">Nenhum contrato.</div>'}</div></div>
     <div class="cartao"><h2>Cobranças</h2><div class="lista">${cobs.map((c) => `<div class="item"><div><div class="prin">${esc(c.descricao.replace(" — JAM Studio", ""))}</div>
       <div class="sec">vence ${dataBR(c.vencimento)}</div></div><div class="val">${reais(c.situacao === "paga" ? c.valor_liquido_centavos : c.total_atualizado_centavos)}
       <span class="chip ${c.situacao === "paga" ? "verde" : c.situacao === "vencida" ? "vermelho" : ""}">${c.situacao}</span></div></div>`).join("") || '<div class="vazio">Nenhuma cobrança.</div>'}</div></div>
@@ -262,6 +268,7 @@ async function fichaAluno(id) {
         .sort((x, y) => y.q.localeCompare(x.q)).map((x) => `<div class="item"><div class="sec">${dataBR(x.q)}</div><div style="flex:1">${x.t}</div></div>`).join("") || '<div class="vazio">Sem registros.</div>'}</div></div>`;
 
   $("#b-volta").onclick = telaAlunos;
+  area.querySelectorAll("[data-contrato]").forEach((b) => b.onclick = () => abrirContrato(contratos.find((c) => c.id === b.dataset.contrato)));
   const recarregar = () => fichaAluno(id);
   $("#b-venc").onclick = () => dialogo(`<h2>Dia de vencimento</h2><p class="sub">Vale para as próximas mensalidades deste aluno.</p>
     <div class="campo"><label for="d-dia">Dia do mês (1 a 28)</label><input id="d-dia" type="text" inputmode="numeric" value="${a.dia_vencimento ?? 10}"></div>`,
@@ -288,6 +295,31 @@ async function fichaAluno(id) {
     <div class="campo"><label for="d-txt">O que aconteceu</label><input id="d-txt" type="text" placeholder="Ex.: mãe avisou que paga sexta"></div>`,
     async (f) => { const t = f.querySelector("#d-txt").value.trim(); if (!t) throw new Error("Escreva a anotação.");
       await inserir("interacoes", { aluno_id: id, tipo: f.querySelector("#d-tipo").value, descricao: t, autor_id: usuario().id }); await recarregar(); });
+}
+
+function abrirContrato(c) {
+  const w = window.open("", "_blank");
+  if (!w) { aviso("O navegador bloqueou a janela do contrato. Permita pop-ups para este site.", "erro"); return; }
+  const cpf = (d) => String(d ?? "").replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
+  const registro = c.situacao === "assinado" ? `<h2>Registro da assinatura eletrônica</h2><table>
+    <tr><td>Assinado por</td><td>${esc(c.assinante_nome)} · CPF ${esc(cpf(c.assinante_cpf))}</td></tr>
+    <tr><td>Data e hora</td><td>${new Date(c.assinado_em).toLocaleString("pt-BR")}</td></tr>
+    <tr><td>Endereço de internet (IP)</td><td>${esc(c.ip ?? "—")}</td></tr>
+    <tr><td>Aparelho</td><td>${esc(c.user_agent ?? "—")}</td></tr>
+    <tr><td>Uso de imagem</td><td>${c.autoriza_imagem ? "Autorizado" : "Não autorizado"}</td></tr>
+    <tr><td>Impressão digital do texto (SHA-256)</td><td style="word-break:break-all">${esc(c.hash_sha256)}</td></tr></table>`
+    : "<p><strong>Este contrato ainda não foi assinado.</strong></p>";
+  w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Contrato — ${esc(c.dados?.aluno_nome ?? "JAM Studio")}</title>
+<style>body{font-family:Georgia,"Times New Roman",serif;max-width:760px;margin:28px auto;padding:0 20px;color:#0B2540;line-height:1.6}
+pre{white-space:pre-wrap;font-family:inherit;font-size:15px}h2{font-family:system-ui,sans-serif;font-size:17px;margin-top:32px;border-top:3px solid #FFC702;padding-top:14px}
+table{border-collapse:collapse;font-family:system-ui,sans-serif;font-size:13px;width:100%}td{border:1px solid #D9E2EC;padding:6px 8px;vertical-align:top}td:first-child{width:210px;font-weight:600}
+.ass{max-width:320px;border-bottom:1px solid #0B2540}.bt{font-family:system-ui,sans-serif;background:#FFC702;color:#0B2540;border:0;border-radius:10px;padding:12px 20px;font-weight:800;font-size:15px;cursor:pointer}
+@media print{.bt{display:none}body{margin:0}}</style></head><body>
+<button class="bt" onclick="print()">Imprimir ou salvar em PDF</button>
+<pre>${esc(c.texto)}</pre>
+${c.assinatura_imagem ? `<h2>Assinatura</h2><img class="ass" src="${esc(c.assinatura_imagem)}" alt="Assinatura">` : ""}
+${registro}</body></html>`);
+  w.document.close();
 }
 
 async function telaTurmas() {
