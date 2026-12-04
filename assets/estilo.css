@@ -197,3 +197,23 @@ dialog::backdrop { background: rgba(11, 37, 64, .45); }
 .login img { width: 200px; margin-bottom: 18px; }
 .login .cartao { text-align: left; }
 .vazio { text-align: center; color: var(--texto-suave); padding: 24px; }
+
+.topo { padding: 10px 24px; }
+.topo img { height: 68px; }
+.topo::after { height: 6px; }
+.topo .rotulo { background: var(--amarelo); color: var(--azul-noite); opacity: 1; padding: 5px 14px; border-radius: 99px; font-weight: 800; font-size: 13px; }
+@media (max-width: 520px) { .topo img { height: 54px; } .topo { padding: 8px 16px; } }
+.painel { min-height: calc(100vh - 88px); }
+.menu a:hover { background: var(--amarelo-claro); }
+.menu a.ativo { background: var(--amarelo); color: var(--azul-noite); box-shadow: inset 4px 0 0 var(--azul); }
+.area h1::after { content: ""; display: block; width: 56px; height: 5px; border-radius: 3px; background: var(--amarelo); margin-top: 8px; }
+.area .cartao > h2, .area .cartao .cabeca h2 { border-left: 5px solid var(--amarelo); padding-left: 10px; }
+.numero { border-top: 4px solid var(--amarelo); }
+.numero.destaque { border-top-color: var(--amarelo); }
+.numero.destaque .val { color: var(--amarelo); }
+.filtros button.ativo { background: var(--amarelo); color: var(--azul-noite); border-color: var(--amarelo); }
+.login .cartao { border-top: 5px solid var(--amarelo); }
+.login img { width: 240px; }
+.cartao.sucesso { border-top: 5px solid var(--amarelo); }
+.etapas span.feita { background: var(--azul); }
+.plano { border-left: 6px solid var(--amarelo); }
