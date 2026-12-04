@@ -237,7 +237,7 @@ async function fichaAluno(id) {
     ler("vw_cobrancas", `aluno_id=eq.${id}&order=vencimento.desc`),
     ler("historico_etapas", `aluno_id=eq.${id}&order=criado_em.desc`),
     ler("interacoes", `aluno_id=eq.${id}&order=criado_em.desc`),
-    ler("aluno_responsaveis", `select=parentesco,responsaveis(nome,telefone,email)&aluno_id=eq.${id}`),
+    ler("aluno_responsaveis", `select=parentesco,responsaveis(id,nome,telefone,email)&aluno_id=eq.${id}`),
   ]);
   const r = resps[0]?.responsaveis;
   const contratos = await ler("contratos", `select=id,token,situacao,criado_em,assinado_em,assinante_nome,assinante_cpf,ip,user_agent,hash_sha256,texto,dados,assinatura_imagem,autoriza_imagem&aluno_id=eq.${id}&order=criado_em.desc`);
@@ -245,7 +245,7 @@ async function fichaAluno(id) {
     <button class="limpar" id="b-volta">← Voltar para alunos</button>
     <div class="cabeca"><div><div class="etapa-texto">Ficha do aluno</div><h1>${esc(a.nome)}</h1><div style="margin-top:6px">${chipEtapa(a.etapa)}</div></div>
       ${(r?.telefone || a.telefone) ? `<a class="mini zap" target="_blank" rel="noopener" href="${esc(linkZap(r?.telefone || a.telefone, `Olá, ${primeiroNome(r?.nome || a.nome)}! Aqui é do JAM Studio.`))}">WhatsApp</a>` : ""}</div>
-    <div class="cartao"><h2>Dados</h2>
+    <div class="cartao"><div class="cabeca"><h2>Dados</h2><button class="mini amarelo" id="b-editar">Editar dados</button></div>
       <p class="sec">${esc([a.data_nascimento ? `Nascimento ${dataBR(a.data_nascimento)}` : "", fone(a.telefone), a.email, a.endereco].filter(Boolean).join(" · "))}</p>
       ${r ? `<p class="sec"><strong>Responsável:</strong> ${esc(r.nome)}${resps[0].parentesco ? ` (${esc(resps[0].parentesco)})` : ""} · ${esc(fone(r.telefone))} · ${esc(r.email ?? "")}</p>` : ""}
       <p class="sec"><strong>Vencimento:</strong> todo dia ${a.dia_vencimento ?? 10} <button class="limpar" id="b-venc">alterar</button></p></div>
@@ -271,6 +271,34 @@ async function fichaAluno(id) {
   $("#b-volta").onclick = telaAlunos;
   area.querySelectorAll("[data-contrato]").forEach((b) => b.onclick = () => abrirContrato(contratos.find((c) => c.id === b.dataset.contrato)));
   const recarregar = () => fichaAluno(id);
+  $("#b-editar").onclick = () => dialogo(`<h2>Editar dados</h2>
+    <div class="campo"><label for="x-nome">Nome completo</label><input id="x-nome" type="text" value="${esc(a.nome)}"></div>
+    <div class="dupla"><div class="campo"><label for="x-nasc">Nascimento</label><input id="x-nasc" type="date" value="${a.data_nascimento ?? ""}"></div>
+      <div class="campo"><label for="x-cpf">CPF</label><input id="x-cpf" type="text" inputmode="numeric" value="${esc(a.cpf ?? "")}"></div></div>
+    <div class="dupla"><div class="campo"><label for="x-tel">Telefone (WhatsApp)</label><input id="x-tel" type="tel" inputmode="numeric" value="${esc(fone(a.telefone))}" placeholder="(47) 99999-9999"></div>
+      <div class="campo"><label for="x-email">E-mail</label><input id="x-email" type="email" value="${esc(a.email ?? "")}"></div></div>
+    <div class="campo"><label for="x-end">Endereço</label><input id="x-end" type="text" value="${esc(a.endereco ?? "")}"></div>
+    <div class="dupla"><div class="campo"><label for="x-en">Contato de emergência</label><input id="x-en" type="text" value="${esc(a.contato_emergencia_nome ?? "")}"></div>
+      <div class="campo"><label for="x-et">Telefone de emergência</label><input id="x-et" type="tel" inputmode="numeric" value="${esc(fone(a.contato_emergencia_telefone))}"></div></div>
+    ${r ? `<h3 style="margin:14px 0 6px">Responsável financeiro</h3>
+    <div class="campo"><label for="x-rnome">Nome</label><input id="x-rnome" type="text" value="${esc(r.nome)}"></div>
+    <div class="dupla"><div class="campo"><label for="x-rtel">Telefone (recebe as cobranças)</label><input id="x-rtel" type="tel" inputmode="numeric" value="${esc(fone(r.telefone))}"></div>
+      <div class="campo"><label for="x-remail">E-mail</label><input id="x-remail" type="email" value="${esc(r.email ?? "")}"></div></div>` : ""}
+    <div class="campo"><label for="x-obs">Observações (só a administração vê)</label><input id="x-obs" type="text" value="${esc(a.observacoes ?? "")}"></div>`,
+    async (f) => {
+      const v = (s) => f.querySelector(s).value.trim();
+      const tel = digitos(v("#x-tel")), cpf = digitos(v("#x-cpf"));
+      if (!v("#x-nome")) throw new Error("O nome não pode ficar vazio.");
+      if (tel && tel.length < 10) throw new Error("Coloque o telefone com DDD.");
+      if (cpf && cpf.length !== 11) throw new Error("O CPF precisa ter 11 números.");
+      try {
+        await alterar("alunos", `id=eq.${id}`, { nome: v("#x-nome"), data_nascimento: v("#x-nasc") || null, cpf: cpf || null, telefone: tel || null,
+          email: v("#x-email") || null, endereco: v("#x-end") || null, contato_emergencia_nome: v("#x-en") || null,
+          contato_emergencia_telefone: digitos(v("#x-et")) || null, observacoes: v("#x-obs") || null });
+        if (r) await alterar("responsaveis", `id=eq.${r.id}`, { nome: v("#x-rnome") || r.nome, telefone: digitos(v("#x-rtel")) || null, email: v("#x-remail") || null });
+      } catch (e) { throw new Error(/duplicate|unique/i.test(e.message) ? "Já existe outro cadastro com esse CPF." : e.message); }
+      await recarregar(); aviso("Dados atualizados.");
+    });
   $("#b-venc").onclick = () => dialogo(`<h2>Dia de vencimento</h2><p class="sub">Vale para as próximas mensalidades deste aluno.</p>
     <div class="campo"><label for="d-dia">Dia do mês (1 a 28)</label><input id="d-dia" type="text" inputmode="numeric" value="${a.dia_vencimento ?? 10}"></div>`,
     async (f) => { const d = Number(f.querySelector("#d-dia").value); if (!(d >= 1 && d <= 28)) throw new Error("Escolha um dia de 1 a 28.");
