@@ -34,9 +34,9 @@ function mensagemCobranca(c) {
   const valor = reais(c.total_atualizado_centavos ?? c.saldo_centavos);
   const link = c.link_pagamento ? `\n\nPara pagar por PIX ou cartão de crédito: ${c.link_pagamento}` : "";
   if (c.situacao === "vencida") {
-    return `Olá, ${primeiroNome(c.contato_nome)}! Tudo bem? Aqui é do JAM Studio.\n\nIdentificamos que a ${c.descricao.replace(" — JAM Studio", "").toLowerCase()} de ${c.aluno} venceu em ${dataBR(c.vencimento)}. O valor atualizado é ${valor}.${link}\n\nSe você já pagou, desconsidere esta mensagem e nos avise, por favor. Obrigado!`;
+    return `Olá, ${primeiroNome(c.contato_nome)}! Tudo bem? Aqui é do JAM Studio.\n\nIdentificamos que a ${c.descricao.replace(" — JAM Studio", "").toLowerCase()} de ${c.aluno} venceu em ${dataBR(c.vencimento)}. O valor atualizado é ${valor}.${link}\n\nSe você já pagou, desconsidere esta mensagem e nos avise, por favor. Obrigado! 💛💙`;
   }
-  return `Olá, ${primeiroNome(c.contato_nome)}! Tudo bem? Aqui é do JAM Studio.\n\nA ${c.descricao.replace(" — JAM Studio", "").toLowerCase()} de ${c.aluno} (${valor}) vence em ${dataBR(c.vencimento)}.${link}\n\nQualquer dúvida, é só chamar!`;
+  return `Olá, ${primeiroNome(c.contato_nome)}! Tudo bem? Aqui é do JAM Studio.\n\nA ${c.descricao.replace(" — JAM Studio", "").toLowerCase()} de ${c.aluno} (${valor}) vence em ${dataBR(c.vencimento)}.${link}\n\nQualquer dúvida, é só chamar! 💛💙`;
 }
 
 function dialogo(html, aoConfirmar) {
