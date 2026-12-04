@@ -235,3 +235,11 @@ body, h1, h2, h3 { color: #111111; }
 .botao.principal, .mini.amarelo, .topo .rotulo, .filtros button.ativo { color: #111111; }
 .topo img { height: 92px; }
 @media (max-width: 760px) { .topo img { height: 62px; } }
+
+.menu { background: var(--azul-escuro); border-right: 0; }
+.menu a, .menu a:visited { color: #FFFFFF; }
+.menu a:hover { background: rgba(255,255,255,.14); }
+.menu a.ativo { background: var(--amarelo); color: #111111; box-shadow: none; }
+.menu .quem { color: rgba(255,255,255,.85); }
+.menu .quem button { color: var(--amarelo); }
+@media (max-width: 760px) { .menu { border-top: 0; } .menu a.ativo { box-shadow: none; } }
