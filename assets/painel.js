@@ -98,19 +98,19 @@ let filtroCob = "abertas";
 async function telaCobrancas() {
   const filtros = { abertas: "situacao=eq.aberta", vencidas: "situacao=eq.vencida", pagas: "situacao=eq.paga", todas: "" };
   const lista = await ler("vw_cobrancas", `${filtros[filtroCob]}${filtros[filtroCob] ? "&" : ""}order=vencimento`);
-  const semLink = lista.filter((c) => !c.link_pagamento && c.situacao !== "paga" && c.situacao !== "cancelada");
+  const semLink = lista.filter((c) => ["aberta", "vencida"].includes(c.situacao) && (!c.link_pagamento || c.link_valor_centavos !== c.total_atualizado_centavos));
   area.innerHTML = `
     <div class="cabeca"><div><div class="etapa-texto">Financeiro</div><h1>Cobranças</h1></div>
       <button class="mini amarelo" id="b-gerar">Gerar mensalidades do mês</button></div>
     <div class="filtros">${Object.keys(filtros).map((f) => `<button data-f="${f}" class="${f === filtroCob ? "ativo" : ""}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
-    ${semLink.length ? `<div class="aviso info">${semLink.length} cobrança(s) sem link de pagamento. <button class="mini" id="b-links">Gerar links</button></div>` : ""}
+    ${semLink.length ? `<div class="aviso info">${semLink.length} cobrança(s) sem link ou com valor mudado (multa e juros). Gere os links antes de mandar no WhatsApp. <button class="mini" id="b-links">Gerar links</button></div>` : ""}
     <div class="lista">${lista.map((c) => `
       <div class="item"><div>
         <div class="prin">${esc(c.aluno)} ${c.situacao === "vencida" ? `<span class="chip vermelho">Vencida há ${c.dias_atraso} dias</span>` : c.situacao === "paga" ? '<span class="chip verde">Paga</span>' : ""}</div>
         <div class="sec">${esc(c.descricao.replace(" — JAM Studio", ""))} · vence ${dataBR(c.vencimento)} · ${esc(c.contato_nome)}</div></div>
         <div class="val">${reais(c.situacao === "paga" ? c.valor_liquido_centavos : c.total_atualizado_centavos)}${c.encargos_centavos ? `<div class="sec">inclui ${reais(c.encargos_centavos)} de multa e juros</div>` : ""}</div>
         ${c.situacao === "paga" ? "" : `<div class="acoes-item">
-          ${c.link_pagamento ? `<a class="mini zap" target="_blank" rel="noopener" href="${esc(linkZap(c.contato_telefone, mensagemCobranca(c)))}">WhatsApp</a>` : ""}
+          ${c.link_pagamento && c.link_valor_centavos === c.total_atualizado_centavos ? `<a class="mini zap" target="_blank" rel="noopener" href="${esc(linkZap(c.contato_telefone, mensagemCobranca(c)))}">WhatsApp</a>` : ""}
           <button class="mini" data-pagar="${esc(c.id)}">Recebi</button></div>`}
       </div>`).join("") || '<div class="vazio">Nenhuma cobrança aqui.</div>'}</div>`;
 
