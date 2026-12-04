@@ -223,3 +223,15 @@ dialog::backdrop { background: rgba(11, 37, 64, .45); }
 @media (max-width: 760px) { .topo img { height: 80px; } .topo { padding: 10px 16px; } }
 .painel { min-height: calc(100vh - 128px); }
 .login img { width: 300px; }
+
+:root { --texto: #111111; }
+body, h1, h2, h3 { color: #111111; }
+.item .prin, .item .val, .numero .val, .turma .nome, .menu a, .menu a.ativo, .chamada-aluno .prin { color: #111111; }
+.numero.destaque { background: var(--branco); color: #111111; border: 1px solid var(--borda); border-top: 4px solid var(--azul); }
+.numero.destaque .rot { color: var(--texto-suave); }
+.numero.destaque .val { color: #111111; }
+.plano { background: var(--amarelo); color: #111111; border-left: 0; }
+.plano .valor, .plano small { color: #111111; }
+.botao.principal, .mini.amarelo, .topo .rotulo, .filtros button.ativo { color: #111111; }
+.topo img { height: 92px; }
+@media (max-width: 760px) { .topo img { height: 62px; } }
