@@ -434,7 +434,7 @@ async function telaTurmas() {
   const jaRepostas = new Set(reposicoes.map((r) => r.reposicao_de));
   const pendentes = canceladas.filter((a) => !jaRepostas.has(a.id));
   area.innerHTML = `
-    <div class="cabeca"><div><div class="etapa-texto">Pedagógico</div><h1>Turmas</h1></div></div>
+    <div class="cabeca"><div><div class="etapa-texto">Pedagógico</div><h1>Turmas</h1></div><button class="mini amarelo" id="b-nova-turma">+ Nova turma</button></div>
     ${pendentes.length ? `<div class="cartao"><h2>Aulas canceladas sem reposição</h2><div class="lista">${pendentes.map((a) => `<div class="item"><div>
       <div class="prin">${esc(a.turmas?.nome)} · ${dataBR(a.data)}</div><div class="sec">${esc(a.motivo_cancelamento ?? "")}</div></div>
       <button class="mini amarelo" data-repor="${esc(a.id)}" data-h1="${a.hora_inicio.slice(0, 5)}" data-h2="${a.hora_fim.slice(0, 5)}">Marcar reposição</button></div>`).join("")}</div></div>` : ""}
@@ -446,6 +446,37 @@ async function telaTurmas() {
       <div class="lista">${profs.map((p) => `<div class="item"><div><div class="prin">${esc(p.nome)}</div><div class="sec">${esc(p.email ?? "sem e-mail")}</div></div>
         ${p.perfil_id ? '<span class="chip verde">Com acesso</span>' : `<button class="mini" data-convidar="${esc(p.id)}" data-nome="${esc(p.nome)}">Convidar</button>`}</div>`).join("")}</div></div>`;
 
+  $("#b-nova-turma").onclick = async () => {
+    const mods = await ler("modalidades", "ativa=eq.true&order=nome");
+    dialogo(`<h2>Nova turma</h2>
+      <div class="campo"><label for="t-nome">Nome da turma</label><input id="t-nome" type="text" placeholder="Ex.: Afro Style Adulto"></div>
+      <div class="dupla"><div class="campo"><label for="t-mod">Modalidade</label><input id="t-mod" type="text" list="t-mods" placeholder="Escolha ou escreva">
+        <datalist id="t-mods">${mods.map((m) => `<option value="${esc(m.nome)}">`).join("")}</datalist></div>
+        <div class="campo"><label for="t-nivel">Nível</label><input id="t-nivel" type="text" placeholder="Ex.: Iniciante"></div></div>
+      <div class="campo"><label>Dias da semana</label><div class="opcoes">${["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((n, i) => `<div class="opcao"><input type="checkbox" class="t-dia" id="t-dia${i}" value="${i}"><label for="t-dia${i}" style="font-size:14px;padding:10px 2px">${n}</label></div>`).join("")}</div></div>
+      <div class="dupla"><div class="campo"><label for="t-h1">Começa</label><input id="t-h1" type="time" class="busca"></div>
+        <div class="campo"><label for="t-h2">Termina</label><input id="t-h2" type="time" class="busca"></div></div>
+      <div class="dupla"><div class="campo"><label for="t-prof">Professor(a)</label><select id="t-prof" class="busca"><option value="">Definir depois</option>${profs.map((p) => `<option value="${esc(p.id)}">${esc(p.nome)}</option>`).join("")}<option value="novo">Outro (novo professor)</option></select>
+          <input id="t-prof-nome" type="text" class="busca oculto" placeholder="Nome completo do professor"></div>
+        <div class="campo"><label for="t-cap">Vagas</label><input id="t-cap" type="text" inputmode="numeric" value="35"></div></div>
+      <div class="campo"><label for="t-faixa">Faixa etária</label><input id="t-faixa" type="text" placeholder="Opcional. Ex.: 8 a 12 anos"></div>
+      <label class="aceite"><input type="checkbox" id="t-pacote" checked><span>Conta na mensalidade (entra no pacote de 1, 2 ou 3 modalidades). Desmarque para grupos como a CIA JAM.</span></label>`,
+      async (f) => {
+        const v = (s) => f.querySelector(s).value.trim();
+        const prof = v("#t-prof");
+        const id = await rpc("criar_turma", { p: {
+          nome: v("#t-nome"), modalidade: v("#t-mod"), nivel: v("#t-nivel"), faixa_etaria: v("#t-faixa"), capacidade: v("#t-cap"),
+          conta_no_pacote: f.querySelector("#t-pacote").checked,
+          dias: [...f.querySelectorAll(".t-dia:checked")].map((x) => Number(x.value)),
+          hora_inicio: v("#t-h1"), hora_fim: v("#t-h2"),
+          professor_id: prof && prof !== "novo" ? prof : null, professor_nome: prof === "novo" ? v("#t-prof-nome") : null,
+        } });
+        if (!id) throw new Error("Não foi possível criar a turma.");
+        await telaTurmas(); aviso("Turma criada! Ela já aparece na inscrição, na agenda e na chamada.");
+      });
+    const sel = document.querySelector("#t-prof");
+    sel.onchange = () => document.querySelector("#t-prof-nome").classList.toggle("oculto", sel.value !== "novo");
+  };
   area.querySelectorAll("[data-repor]").forEach((b) => b.onclick = () => dialogo(`<h2>Marcar reposição</h2>
     <div class="campo"><label for="d-data">Data</label><input id="d-data" type="date"></div>
     <div class="dupla"><div class="campo"><label for="d-h1">Início</label><input id="d-h1" type="text" value="${b.dataset.h1}"></div>
