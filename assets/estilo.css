@@ -243,3 +243,8 @@ body, h1, h2, h3 { color: #111111; }
 .menu .quem { color: rgba(255,255,255,.85); }
 .menu .quem button { color: var(--amarelo); }
 @media (max-width: 760px) { .menu { border-top: 0; } .menu a.ativo { box-shadow: none; } }
+
+.topo { padding: 12px 24px 14px 12px; }
+.topo img { height: auto; width: 196px;
+  filter: drop-shadow(2px 0 0 #000) drop-shadow(-2px 0 0 #000) drop-shadow(0 2px 0 #000) drop-shadow(0 -2px 0 #000) drop-shadow(0 3px 6px rgba(0,0,0,.35)); }
+@media (max-width: 760px) { .topo { padding: 10px 16px 12px 12px; } .topo img { width: 160px; } }
