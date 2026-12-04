@@ -335,7 +335,7 @@ async function telaAgenda() {
   const dias = Object.keys(porDia).sort();
   const lista = dias.map((k) => `<div class="ag-dia" id="dia-${k}"><h3>${k === hj ? "Hoje · " : ""}${new Date(k + "T12:00:00").toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}</h3><div class="lista">${porDia[k].map((i) => {
     const selo = i.tipo === "aula" ? "" : i.tipo === "cancelada" ? '<span class="chip vermelho">Cancelada</span>' : i.tipo === "reposicao" ? '<span class="chip verde">Reposição</span>' : `<span class="chip amarelo">${esc(TIPOS_EV[i.tipo] ?? i.tipo)}</span>`;
-    return `<div class="item ag ${classe(i)}"><div><div class="prin">${esc(i.titulo)} ${selo} ${!admin && i.minha && !i.evento_id ? '<span class="chip">Sua turma</span>' : ""}</div>
+    return `<div class="item ag ${classe(i)}"><div><div class="prin">${esc(i.titulo)} ${selo} ${i.recorrente ? '<span class="chip">Toda semana</span>' : ""} ${!admin && i.minha && !i.evento_id ? '<span class="chip">Sua turma</span>' : ""}</div>
       <div class="sec">${i.hora_inicio ? `${hora(i.hora_inicio)}${i.hora_fim ? " às " + hora(i.hora_fim) : ""}` : "Dia todo"}${i.detalhe ? " · " + esc(i.detalhe) : ""}</div></div>
       ${i.pode_editar ? `<div class="acoes-item"><button class="mini" data-editar="${esc(i.evento_id)}">Editar</button><button class="mini" data-apagar="${esc(i.evento_id)}">Apagar</button></div>` : ""}</div>`;
   }).join("")}</div></div>`).join("") || '<div class="vazio">Nada marcado neste mês.</div>';
@@ -358,6 +358,13 @@ async function telaAgenda() {
     <div class="campo"><label for="e-tipo">Tipo</label><select id="e-tipo" class="busca">${Object.entries(TIPOS_EV).map(([k, v]) => `<option value="${k}" ${e.tipo === k ? "selected" : ""}>${v}</option>`).join("")}</select>
       <div class="dica">"Feriado / sem aula" tira as aulas daquele dia da agenda.</div></div>
     <div class="campo"><label for="e-data">Data</label><input id="e-data" type="date" value="${e.data ?? ""}"></div>
+    <label class="aceite"><input type="checkbox" id="e-rep" ${e.repete ? "checked" : ""}><span><strong>Repetir toda semana</strong> (ex.: uma turma nova)</span></label>
+    <div id="e-rep-box" class="${e.repete ? "" : "oculto"}">
+      <div class="campo"><label>Em quais dias</label><div class="opcoes">${["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((n, i) => `<div class="opcao"><input type="checkbox" class="e-dia" id="e-dia${i}" value="${i}" ${(e.dias_semana ?? []).includes(i) ? "checked" : ""}><label for="e-dia${i}" style="font-size:14px;padding:10px 2px">${n}</label></div>`).join("")}</div>
+        <div class="dica">Sem marcar nenhum, repete no mesmo dia da semana da data acima.</div></div>
+      <div class="campo"><label for="e-ate">Repetir até</label><input id="e-ate" type="date" value="${e.repete_ate ?? ""}"><div class="dica">Deixe em branco para repetir para sempre.</div></div>
+      ${e.id && e.repete ? '<div class="aviso info">A mudança vale para todas as repetições.</div>' : ""}
+    </div>
     <div class="dupla"><div class="campo"><label for="e-h1">Início</label><input id="e-h1" type="time" value="${hora(e.hora_inicio)}"></div>
       <div class="campo"><label for="e-h2">Fim</label><input id="e-h2" type="time" value="${hora(e.hora_fim)}"></div></div>
     <div class="campo"><label for="e-local">Local</label><input id="e-local" type="text" value="${esc(e.local ?? "")}" placeholder="Opcional"></div>
@@ -366,9 +373,18 @@ async function telaAgenda() {
     const v = (s) => f.querySelector(s).value.trim();
     if (!v("#e-tit")) throw new Error("Escreva o que é.");
     if (!v("#e-data")) throw new Error("Escolha a data.");
-    return { titulo: v("#e-tit"), tipo: v("#e-tipo"), data: v("#e-data"), hora_inicio: v("#e-h1") || null, hora_fim: v("#e-h2") || null, local: v("#e-local") || null, descricao: v("#e-desc") || null };
+    const rep = f.querySelector("#e-rep").checked;
+    const dias = [...f.querySelectorAll(".e-dia:checked")].map((x) => Number(x.value));
+    if (rep && v("#e-ate") && v("#e-ate") < v("#e-data")) throw new Error("A data final da repetição precisa ser depois da data inicial.");
+    return { titulo: v("#e-tit"), tipo: v("#e-tipo"), data: v("#e-data"), hora_inicio: v("#e-h1") || null, hora_fim: v("#e-h2") || null, local: v("#e-local") || null, descricao: v("#e-desc") || null,
+      repete: rep, dias_semana: rep && dias.length ? dias : null, repete_ate: rep ? (v("#e-ate") || null) : null };
   };
-  $("#b-evento").onclick = () => dialogo(formEvento(), async (f) => {
+  const abrirForm = (e, salvar) => {
+    dialogo(formEvento(e), salvar);
+    const c = document.querySelector("#e-rep");
+    c.onchange = () => document.querySelector("#e-rep-box").classList.toggle("oculto", !c.checked);
+  };
+  $("#b-evento").onclick = () => abrirForm({}, async (f) => {
     const ev = lerForm(f);
     await inserir("eventos", ev);
     const d = new Date(ev.data + "T12:00:00"); mesAgenda = new Date(d.getFullYear(), d.getMonth(), 1);
@@ -376,9 +392,9 @@ async function telaAgenda() {
   });
   area.querySelectorAll("[data-editar]").forEach((b) => b.onclick = async () => {
     const [e] = await ler("eventos", `id=eq.${b.dataset.editar}`);
-    dialogo(formEvento(e), async (f) => { await alterar("eventos", `id=eq.${e.id}`, lerForm(f)); await telaAgenda(); aviso("Agenda atualizada."); });
+    abrirForm(e, async (f) => { await alterar("eventos", `id=eq.${e.id}`, lerForm(f)); await telaAgenda(); aviso("Agenda atualizada."); });
   });
-  area.querySelectorAll("[data-apagar]").forEach((b) => b.onclick = () => dialogo(`<h2>Apagar da agenda?</h2><p class="sub">O item some da agenda de todo mundo.</p>`,
+  area.querySelectorAll("[data-apagar]").forEach((b) => b.onclick = () => dialogo(`<h2>Apagar da agenda?</h2><p class="sub">O item some da agenda de todo mundo. Se ele se repete, todas as repetições somem juntas.</p>`,
     async () => { await rpc("apagar_evento", { p_evento: b.dataset.apagar }); await telaAgenda(); aviso("Apagado da agenda."); }));
   if (ano === hoje.getFullYear() && mes === hoje.getMonth()) document.getElementById("dia-" + hj)?.scrollIntoView({ block: "start" });
 }
