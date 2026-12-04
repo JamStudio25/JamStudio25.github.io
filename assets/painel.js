@@ -21,6 +21,7 @@ const ICONES = {
   cobrancas: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/></svg>',
   alunos: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.6c2 .7 3.2 2.6 3.5 5.4"/></svg>',
   turmas: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M7 13h4M7 17h7"/></svg>',
+  agenda: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="8" cy="15" r="1"/><circle cx="12" cy="15" r="1"/><circle cx="16" cy="15" r="1"/></svg>',
   chamada: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v3h6V3M9 12l2 2 4-4"/></svg>',
 };
 
@@ -297,6 +298,91 @@ async function fichaAluno(id) {
       await inserir("interacoes", { aluno_id: id, tipo: f.querySelector("#d-tipo").value, descricao: t, autor_id: usuario().id }); await recarregar(); });
 }
 
+let mesAgenda = null;
+const TIPOS_EV = { evento: "Evento", apresentacao: "Apresentação", ensaio: "Ensaio", workshop: "Workshop", feriado: "Feriado / sem aula", outro: "Outro" };
+async function telaAgenda() {
+  if (!document.getElementById("css-agenda")) document.head.insertAdjacentHTML("beforeend", `<style id="css-agenda">
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-bottom:8px}
+.cal .dsem{font-size:12px;font-weight:700;color:var(--texto-suave);text-align:center;padding:4px 0}
+.cal .dia{background:var(--branco);border:1px solid var(--borda);border-radius:10px;min-height:52px;padding:4px 6px;cursor:pointer;font:inherit;font-size:13px;font-weight:700;text-align:left;color:var(--texto)}
+.cal .dia.fora{visibility:hidden}.cal .dia.hoje{border:2px solid var(--azul)}.cal .dia.sel{background:var(--azul-claro)}
+.cal .pts{display:flex;flex-wrap:wrap;gap:3px;margin-top:4px}.cal .pt{width:7px;height:7px;border-radius:50%;background:var(--azul)}
+.cal .pt.evento{background:var(--amarelo-escuro)}.cal .pt.cancelada{background:var(--erro)}.cal .pt.reposicao{background:var(--ok)}
+.legenda{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--texto-suave);margin-bottom:8px}.legenda i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+.ag-dia h3{font-size:15px;margin:18px 0 8px;text-transform:capitalize}
+.item.ag{border-left:5px solid var(--azul)}.item.ag.evento{border-left-color:var(--amarelo)}.item.ag.cancelada{border-left-color:var(--erro);opacity:.75}
+.item.ag.cancelada .prin{text-decoration:line-through}.item.ag.reposicao{border-left-color:var(--ok)}
+.campo input[type=time]{width:100%;font:inherit;padding:12px 14px;border-radius:10px;border:1.5px solid var(--borda);min-height:48px}
+</style>`);
+  const hoje = new Date();
+  if (!mesAgenda) mesAgenda = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+  const ano = mesAgenda.getFullYear(), mes = mesAgenda.getMonth();
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const ultimo = new Date(ano, mes + 1, 0);
+  const itens = await rpc("agenda", { p_inicio: iso(mesAgenda), p_fim: iso(ultimo) });
+  const admin = usuario().papel === "admin";
+  const porDia = {};
+  itens.forEach((i) => (porDia[i.data] ??= []).push(i));
+  const hj = hojeISO();
+  const classe = (i) => i.tipo === "aula" ? "" : ["cancelada", "reposicao"].includes(i.tipo) ? i.tipo : "evento";
+  const hora = (h) => h ? h.slice(0, 5) : "";
+  let grade = ["D", "S", "T", "Q", "Q", "S", "S"].map((d) => `<div class="dsem">${d}</div>`).join("");
+  for (let i = 0; i < mesAgenda.getDay(); i++) grade += '<div class="dia fora"></div>';
+  for (let d = 1; d <= ultimo.getDate(); d++) {
+    const k = iso(new Date(ano, mes, d)), l = porDia[k] ?? [];
+    grade += `<button class="dia ${k === hj ? "hoje" : ""}" data-ir="${k}">${d}<div class="pts">${l.slice(0, 8).map((i) => `<span class="pt ${classe(i)}"></span>`).join("")}</div></button>`;
+  }
+  const dias = Object.keys(porDia).sort();
+  const lista = dias.map((k) => `<div class="ag-dia" id="dia-${k}"><h3>${k === hj ? "Hoje · " : ""}${new Date(k + "T12:00:00").toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}</h3><div class="lista">${porDia[k].map((i) => {
+    const selo = i.tipo === "aula" ? "" : i.tipo === "cancelada" ? '<span class="chip vermelho">Cancelada</span>' : i.tipo === "reposicao" ? '<span class="chip verde">Reposição</span>' : `<span class="chip amarelo">${esc(TIPOS_EV[i.tipo] ?? i.tipo)}</span>`;
+    return `<div class="item ag ${classe(i)}"><div><div class="prin">${esc(i.titulo)} ${selo} ${!admin && i.minha && !i.evento_id ? '<span class="chip">Sua turma</span>' : ""}</div>
+      <div class="sec">${i.hora_inicio ? `${hora(i.hora_inicio)}${i.hora_fim ? " às " + hora(i.hora_fim) : ""}` : "Dia todo"}${i.detalhe ? " · " + esc(i.detalhe) : ""}</div></div>
+      ${i.pode_editar ? `<div class="acoes-item"><button class="mini" data-editar="${esc(i.evento_id)}">Editar</button><button class="mini" data-apagar="${esc(i.evento_id)}">Apagar</button></div>` : ""}</div>`;
+  }).join("")}</div></div>`).join("") || '<div class="vazio">Nada marcado neste mês.</div>';
+
+  area.innerHTML = `<div class="cabeca"><div><div class="etapa-texto">Agenda do JAM</div><h1 style="text-transform:capitalize">${mesAgenda.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</h1></div>
+    <div class="acoes-item"><button class="mini" id="m-ant" aria-label="Mês anterior">◀</button><button class="mini" id="m-hoje">Hoje</button><button class="mini" id="m-prox" aria-label="Próximo mês">▶</button><button class="mini amarelo" id="b-evento">+ Adicionar</button></div></div>
+    <div class="legenda"><span><i style="background:var(--azul)"></i>Aula</span><span><i style="background:var(--amarelo-escuro)"></i>Evento</span><span><i style="background:var(--ok)"></i>Reposição</span><span><i style="background:var(--erro)"></i>Cancelada</span></div>
+    <div class="cal">${grade}</div>${lista}`;
+
+  $("#m-ant").onclick = () => { mesAgenda = new Date(ano, mes - 1, 1); telaAgenda(); };
+  $("#m-prox").onclick = () => { mesAgenda = new Date(ano, mes + 1, 1); telaAgenda(); };
+  $("#m-hoje").onclick = () => { mesAgenda = null; telaAgenda().then(() => document.getElementById("dia-" + hojeISO())?.scrollIntoView({ behavior: "smooth", block: "start" })); };
+  area.querySelectorAll("[data-ir]").forEach((b) => b.onclick = () => {
+    area.querySelectorAll(".dia.sel").forEach((x) => x.classList.remove("sel")); b.classList.add("sel");
+    const alvo = document.getElementById("dia-" + b.dataset.ir);
+    if (alvo) alvo.scrollIntoView({ behavior: "smooth", block: "start" }); else aviso("Nada marcado neste dia.", "info");
+  });
+  const formEvento = (e = {}) => `<h2>${e.id ? "Editar item da agenda" : "Adicionar na agenda"}</h2>
+    <div class="campo"><label for="e-tit">O que é</label><input id="e-tit" type="text" value="${esc(e.titulo ?? "")}" placeholder="Ex.: Ensaio da CIA JAM"></div>
+    <div class="campo"><label for="e-tipo">Tipo</label><select id="e-tipo" class="busca">${Object.entries(TIPOS_EV).map(([k, v]) => `<option value="${k}" ${e.tipo === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+      <div class="dica">"Feriado / sem aula" tira as aulas daquele dia da agenda.</div></div>
+    <div class="campo"><label for="e-data">Data</label><input id="e-data" type="date" value="${e.data ?? ""}"></div>
+    <div class="dupla"><div class="campo"><label for="e-h1">Início</label><input id="e-h1" type="time" value="${hora(e.hora_inicio)}"></div>
+      <div class="campo"><label for="e-h2">Fim</label><input id="e-h2" type="time" value="${hora(e.hora_fim)}"></div></div>
+    <div class="campo"><label for="e-local">Local</label><input id="e-local" type="text" value="${esc(e.local ?? "")}" placeholder="Opcional"></div>
+    <div class="campo"><label for="e-desc">Observação</label><input id="e-desc" type="text" value="${esc(e.descricao ?? "")}" placeholder="Opcional"></div>`;
+  const lerForm = (f) => {
+    const v = (s) => f.querySelector(s).value.trim();
+    if (!v("#e-tit")) throw new Error("Escreva o que é.");
+    if (!v("#e-data")) throw new Error("Escolha a data.");
+    return { titulo: v("#e-tit"), tipo: v("#e-tipo"), data: v("#e-data"), hora_inicio: v("#e-h1") || null, hora_fim: v("#e-h2") || null, local: v("#e-local") || null, descricao: v("#e-desc") || null };
+  };
+  $("#b-evento").onclick = () => dialogo(formEvento(), async (f) => {
+    const ev = lerForm(f);
+    await inserir("eventos", ev);
+    const d = new Date(ev.data + "T12:00:00"); mesAgenda = new Date(d.getFullYear(), d.getMonth(), 1);
+    await telaAgenda(); aviso("Adicionado na agenda.");
+  });
+  area.querySelectorAll("[data-editar]").forEach((b) => b.onclick = async () => {
+    const [e] = await ler("eventos", `id=eq.${b.dataset.editar}`);
+    dialogo(formEvento(e), async (f) => { await alterar("eventos", `id=eq.${e.id}`, lerForm(f)); await telaAgenda(); aviso("Agenda atualizada."); });
+  });
+  area.querySelectorAll("[data-apagar]").forEach((b) => b.onclick = () => dialogo(`<h2>Apagar da agenda?</h2><p class="sub">O item some da agenda de todo mundo.</p>`,
+    async () => { await rpc("apagar_evento", { p_evento: b.dataset.apagar }); await telaAgenda(); aviso("Apagado da agenda."); }));
+  if (ano === hoje.getFullYear() && mes === hoje.getMonth()) document.getElementById("dia-" + hj)?.scrollIntoView({ block: "start" });
+}
+
 function abrirContrato(c) {
   const w = window.open("", "_blank");
   if (!w) { aviso("O navegador bloqueou a janela do contrato. Permita pop-ups para este site.", "erro"); return; }
@@ -359,8 +445,8 @@ async function telaTurmas() {
       await telaTurmas(); aviso("Convite enviado. A pessoa recebe um e-mail para criar a senha."); }));
 }
 
-const TELAS = { inicio: ["Início", telaInicio], cobrancas: ["Cobranças", telaCobrancas], alunos: ["Alunos", telaAlunos], turmas: ["Turmas", telaTurmas], chamada: ["Chamada", telaChamada] };
-const permitidas = () => usuario()?.papel === "admin" ? ["inicio", "cobrancas", "alunos", "turmas", "chamada"] : ["chamada"];
+const TELAS = { inicio: ["Início", telaInicio], cobrancas: ["Cobranças", telaCobrancas], alunos: ["Alunos", telaAlunos], turmas: ["Turmas", telaTurmas], chamada: ["Chamada", telaChamada], agenda: ["Agenda", telaAgenda] };
+const permitidas = () => usuario()?.papel === "admin" ? ["inicio", "cobrancas", "alunos", "turmas", "chamada", "agenda"] : ["chamada", "agenda"];
 
 async function abrir() {
   const telas = permitidas();
