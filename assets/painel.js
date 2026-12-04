@@ -426,7 +426,7 @@ ${registro}</body></html>`);
 
 async function telaTurmas() {
   const [turmas, canceladas, reposicoes, profs] = await Promise.all([
-    ler("turmas", "select=id,nome,capacidade,ativa,turma_professores(professores(nome)),matriculas(situacao)&order=nome"),
+    ler("turmas", "select=id,nome,capacidade,ativa,publica,turma_professores(professores(nome)),matriculas(situacao)&order=nome"),
     ler("aulas", "select=id,data,hora_inicio,hora_fim,motivo_cancelamento,turmas(nome)&situacao=eq.cancelada&order=data.desc&limit=30"),
     ler("aulas", "select=reposicao_de&tipo=eq.reposicao"),
     ler("professores", "select=id,nome,email,perfil_id&ativo=eq.true&order=nome"),
@@ -439,7 +439,7 @@ async function telaTurmas() {
       <div class="prin">${esc(a.turmas?.nome)} · ${dataBR(a.data)}</div><div class="sec">${esc(a.motivo_cancelamento ?? "")}</div></div>
       <button class="mini amarelo" data-repor="${esc(a.id)}" data-h1="${a.hora_inicio.slice(0, 5)}" data-h2="${a.hora_fim.slice(0, 5)}">Marcar reposição</button></div>`).join("")}</div></div>` : ""}
     <div class="lista">${turmas.map((t) => { const n = (t.matriculas ?? []).filter((m) => ["ativa", "pendente", "trancada"].includes(m.situacao)).length;
-      return `<div class="item"><div><div class="prin">${esc(t.nome)} ${n >= t.capacidade ? '<span class="chip vermelho">Lotada</span>' : ""}</div>
+      return `<div class="item"><div><div class="prin">${esc(t.nome)} ${t.publica === false ? '<span class="chip amarelo">Só equipe · seletiva</span>' : ""} ${n >= t.capacidade ? '<span class="chip vermelho">Lotada</span>' : ""}</div>
       <div class="sec">${esc((t.turma_professores ?? []).map((x) => x.professores?.nome).join(", ") || "sem professor")}</div></div>
       <div class="val">${n}/${t.capacidade ?? "∞"} <span class="sec">alunos</span></div></div>`; }).join("")}</div>
     <div class="cartao" style="margin-top:16px"><h2>Equipe e acessos</h2><p class="sub">Quem recebe convite cria a própria senha pelo e-mail.</p>
@@ -460,13 +460,14 @@ async function telaTurmas() {
           <input id="t-prof-nome" type="text" class="busca oculto" placeholder="Nome completo do professor"></div>
         <div class="campo"><label for="t-cap">Vagas</label><input id="t-cap" type="text" inputmode="numeric" value="35"></div></div>
       <div class="campo"><label for="t-faixa">Faixa etária</label><input id="t-faixa" type="text" placeholder="Opcional. Ex.: 8 a 12 anos"></div>
+      <label class="aceite"><input type="checkbox" id="t-publica" checked><span><strong>Aparece no formulário de inscrição.</strong> Desmarque para grupos por seletiva: só a equipe vê, e vocês matriculam pela ficha do aluno.</span></label>
       <label class="aceite"><input type="checkbox" id="t-pacote" checked><span>Conta na mensalidade (entra no pacote de 1, 2 ou 3 modalidades). Desmarque para grupos como a CIA JAM.</span></label>`,
       async (f) => {
         const v = (s) => f.querySelector(s).value.trim();
         const prof = v("#t-prof");
         const id = await rpc("criar_turma", { p: {
           nome: v("#t-nome"), modalidade: v("#t-mod"), nivel: v("#t-nivel"), faixa_etaria: v("#t-faixa"), capacidade: v("#t-cap"),
-          conta_no_pacote: f.querySelector("#t-pacote").checked,
+          conta_no_pacote: f.querySelector("#t-pacote").checked, publica: f.querySelector("#t-publica").checked,
           dias: [...f.querySelectorAll(".t-dia:checked")].map((x) => Number(x.value)),
           hora_inicio: v("#t-h1"), hora_fim: v("#t-h2"),
           professor_id: prof && prof !== "novo" ? prof : null, professor_nome: prof === "novo" ? v("#t-prof-nome") : null,
