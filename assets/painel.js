@@ -175,7 +175,7 @@ async function telaChamada() {
         ${a.situacao === "realizada" && (cont(a, "falta") + cont(a, "falta_justificada")) ? ` · ${cont(a, "falta")} faltas${cont(a, "falta_justificada") ? `, ${cont(a, "falta_justificada")} justificadas` : ""}` : ""}
         ${a.situacao === "cancelada" && a.motivo_cancelamento ? " · " + esc(a.motivo_cancelamento) : ""}</div></div>
       ${comBotoes && a.situacao === "prevista"
-        ? `<div class="acoes-item"><button class="mini amarelo" data-aula="${esc(a.id)}">Fazer chamada</button>${a.data === hoje ? `<button class="mini" data-cancelar="${esc(a.id)}">Cancelar aula</button>` : ""}</div>`
+        ? `<div class="acoes-item"><button class="mini amarelo" data-aula="${esc(a.id)}">Fazer chamada</button><button class="mini" data-cancelar="${esc(a.id)}">${a.data === hoje ? "Cancelar aula" : "Aula não dada"}</button></div>`
         : a.situacao === "realizada" ? `<div class="acoes-item">${status(a)}<button class="mini" data-aula="${esc(a.id)}">Editar chamada</button></div>` : status(a)}</div>`;
 
   area.innerHTML = `<div class="cabeca"><div><div class="etapa-texto">${new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}</div>
@@ -186,7 +186,7 @@ async function telaChamada() {
       <div class="numero ${semChamada.length ? "alerta" : ""}"><div class="rot">Sem chamada (14 dias)</div><div class="val">${semChamada.length}</div></div>
       <div class="numero"><div class="rot">Canceladas (14 dias)</div><div class="val">${passadas.filter((a) => a.situacao === "cancelada").length}</div></div></div>` : ""}
     <div class="lista">${deHoje.map((a) => linha(a, true)).join("") || `<div class="vazio">Nenhuma aula ${admin ? "" : "sua "}hoje.</div>`}</div>
-    ${semChamada.length ? `<div class="cartao" style="margin-top:16px"><h2>Chamadas pendentes</h2><p class="sub">Aulas que já passaram e ainda não têm chamada. Dá para fazer agora.</p>
+    ${semChamada.length ? `<div class="cartao" style="margin-top:16px"><h2>Chamadas pendentes</h2><p class="sub">Aulas que já passaram e ainda não têm chamada. Se a aula aconteceu, faça a chamada agora. Se não aconteceu, toque em "Aula não dada".</p>
       <div class="lista">${semChamada.map((a) => linha(a, true)).join("")}</div></div>` : ""}
     <div class="cartao" style="margin-top:16px"><h2>Últimos 14 dias</h2>
       <div class="lista">${passadas.filter((a) => a.situacao !== "prevista").map((a) => linha(a, false)).join("") || '<div class="vazio">Sem aulas no período.</div>'}</div></div>`;
