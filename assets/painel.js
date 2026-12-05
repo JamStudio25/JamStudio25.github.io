@@ -559,25 +559,25 @@ async function telaHoraAula(profSel = null) {
   const soma = (arr, k) => arr.reduce((s, x) => s + Number(x[k] || 0), 0);
   const horasTxt = (h) => `${Number(h).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}h`;
   const nav = `<div class="acoes-item"><button class="mini" id="ha-ant" aria-label="Mês anterior">◀</button><button class="mini" id="ha-hoje">Este mês</button><button class="mini" id="ha-prox" aria-label="Próximo mês">▶</button></div>`;
-  const regra = `<p class="sub" style="margin-top:14px">Regra: R$ 50 por hora de aula das turmas regulares (grupos competitivos como CIA JAM e K-JAM não entram). Bônus por turma no mês: mais de 10 alunos R$ 100, mais de 20 R$ 200, mais de 30 R$ 300. Aulas canceladas não contam; reposições contam.</p>`;
+  const regra = `<p class="sub" style="margin-top:14px">Regra: R$ 50 por aula dada nas turmas regulares (grupos competitivos como CIA JAM e K-JAM não entram). Bônus por turma no mês: mais de 10 alunos R$ 100, mais de 20 R$ 200, mais de 30 R$ 300. Aulas canceladas e dias marcados na Agenda como “Feriado / sem aula” (ex.: recesso) não contam; reposições contam.</p>`;
   const p = profSel && profs[profSel];
   if (!p) {
     const lista = Object.values(profs).sort((a, b) => a.nome.localeCompare(b.nome));
     area.innerHTML = `<div class="cabeca"><div><div class="etapa-texto">Professores · hora aula</div><h1 style="text-transform:capitalize">${nomeMes}</h1></div>${nav}</div>
       <div class="numeros"><div class="numero destaque"><div class="rot">Total a pagar no mês</div><div class="val">${reais(soma(linhas, "total_centavos"))}</div></div>
-        <div class="numero"><div class="rot">Horas de aula</div><div class="val">${horasTxt(soma(linhas, "horas"))}</div></div>
+        <div class="numero"><div class="rot">Aulas no mês</div><div class="val">${soma(linhas, "aulas")}</div></div>
         <div class="numero"><div class="rot">Bônus</div><div class="val">${reais(soma(linhas, "bonus_centavos"))}</div></div></div>
       <div class="lista">${lista.map((x) => `<div class="item"><div><div class="prin"><a href="#" data-prof="${esc(x.id)}" style="color:inherit">${esc(x.nome)}</a></div>
-        <div class="sec">${x.turmas.length} ${x.turmas.length === 1 ? "turma" : "turmas"} · ${horasTxt(soma(x.turmas, "horas"))} · aulas ${reais(soma(x.turmas, "valor_aulas_centavos"))} + bônus ${reais(soma(x.turmas, "bonus_centavos"))}</div></div>
+        <div class="sec">${x.turmas.length} ${x.turmas.length === 1 ? "turma" : "turmas"} · ${soma(x.turmas, "aulas")} aulas · ${reais(soma(x.turmas, "valor_aulas_centavos"))} + bônus ${reais(soma(x.turmas, "bonus_centavos"))}</div></div>
         <div class="val">${reais(soma(x.turmas, "total_centavos"))}</div><button class="mini" data-prof="${esc(x.id)}">Ver detalhes</button></div>`).join("") || '<div class="vazio">Nenhum professor com turma regular.</div>'}</div>${regra}`;
   } else {
     area.innerHTML = `<button class="limpar" id="ha-volta">← Voltar para professores</button>
       <div class="cabeca"><div><div class="etapa-texto" style="text-transform:capitalize">Hora aula · ${nomeMes}</div><h1>${esc(p.nome)}</h1></div>${nav}</div>
       <div class="numeros"><div class="numero destaque"><div class="rot">Total do mês</div><div class="val">${reais(soma(p.turmas, "total_centavos"))}</div></div>
-        <div class="numero"><div class="rot">Aulas (${horasTxt(soma(p.turmas, "horas"))})</div><div class="val">${reais(soma(p.turmas, "valor_aulas_centavos"))}</div></div>
+        <div class="numero"><div class="rot">${soma(p.turmas, "aulas")} aulas × R$ 50</div><div class="val">${reais(soma(p.turmas, "valor_aulas_centavos"))}</div></div>
         <div class="numero"><div class="rot">Bônus</div><div class="val">${reais(soma(p.turmas, "bonus_centavos"))}</div></div></div>
       <div class="lista">${p.turmas.map((t) => `<div class="item"><div><div class="prin">${esc(t.turma)} ${t.bonus_centavos ? `<span class="chip verde">Bônus ${reais(t.bonus_centavos)}</span>` : ""}</div>
-        <div class="sec">${t.aulas} aulas no mês (${t.aulas_ate_hoje} até hoje) · ${horasTxt(t.horas)} × R$ 50 = ${reais(t.valor_aulas_centavos)} · ${t.alunos} alunos${t.canceladas ? ` · ${t.canceladas} cancelada(s)` : ""}${t.reposicoes ? ` · ${t.reposicoes} reposição(ões)` : ""}</div></div>
+        <div class="sec">${t.aulas} aulas no mês (${t.aulas_ate_hoje} até hoje) × R$ 50 = ${reais(t.valor_aulas_centavos)} · ${t.alunos} alunos${t.canceladas ? ` · ${t.canceladas} cancelada(s)` : ""}${t.reposicoes ? ` · ${t.reposicoes} reposição(ões)` : ""}</div></div>
         <div class="val">${reais(t.total_centavos)}</div></div>`).join("")}</div>${regra}`;
     $("#ha-volta").onclick = () => telaHoraAula();
   }
