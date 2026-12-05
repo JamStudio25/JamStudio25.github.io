@@ -248,3 +248,12 @@ body, h1, h2, h3 { color: #111111; }
 .topo img { height: auto; width: 196px;
   filter: drop-shadow(2px 0 0 #000) drop-shadow(-2px 0 0 #000) drop-shadow(0 2px 0 #000) drop-shadow(0 -2px 0 #000) drop-shadow(0 3px 6px rgba(0,0,0,.35)); }
 @media (max-width: 760px) { .topo { padding: 10px 16px 12px 12px; } .topo img { width: 160px; } }
+
+.menu a.grupo .seta { margin-left: auto; font-size: 13px; }
+.menu .sub { display: flex; flex-direction: column; gap: 4px; }
+.menu a.subitem { padding-left: 34px; font-size: 15px; }
+@media (max-width: 760px) {
+  .menu a.grupo { display: none; }
+  .menu .sub, .menu .sub.oculto { display: contents !important; }
+  .menu a.subitem { padding-left: 4px; font-size: 11px; }
+}

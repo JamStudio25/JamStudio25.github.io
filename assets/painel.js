@@ -22,6 +22,8 @@ const ICONES = {
   alunos: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.6c2 .7 3.2 2.6 3.5 5.4"/></svg>',
   turmas: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M7 13h4M7 17h7"/></svg>',
   agenda: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="8" cy="15" r="1"/><circle cx="12" cy="15" r="1"/><circle cx="16" cy="15" r="1"/></svg>',
+  professores: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="3.5"/><path d="M5 21c.8-4 3.6-6.5 7-6.5s6.2 2.5 7 6.5"/></svg>',
+  horaaula: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   chamada: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v3h6V3M9 12l2 2 4-4"/></svg>',
 };
 
@@ -545,15 +547,65 @@ async function telaTurmas() {
       await telaTurmas(); aviso("Convite enviado. A pessoa recebe um e-mail para criar a senha."); }));
 }
 
-const TELAS = { inicio: ["Início", telaInicio], cobrancas: ["Cobranças", telaCobrancas], alunos: ["Alunos", telaAlunos], turmas: ["Turmas", telaTurmas], chamada: ["Chamada", telaChamada], agenda: ["Agenda", telaAgenda] };
-const permitidas = () => usuario()?.papel === "admin" ? ["inicio", "cobrancas", "alunos", "turmas", "chamada", "agenda"] : ["chamada", "agenda"];
+let mesHA = null;
+async function telaHoraAula(profSel = null) {
+  const hoje = new Date();
+  if (!mesHA) mesHA = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+  const linhas = await rpc("hora_aula", { p_mes: iso(mesHA) });
+  const nomeMes = mesHA.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  const profs = {};
+  linhas.forEach((l) => { (profs[l.professor_id] ??= { id: l.professor_id, nome: l.professor, turmas: [] }).turmas.push(l); });
+  const soma = (arr, k) => arr.reduce((s, x) => s + Number(x[k] || 0), 0);
+  const horasTxt = (h) => `${Number(h).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}h`;
+  const nav = `<div class="acoes-item"><button class="mini" id="ha-ant" aria-label="Mês anterior">◀</button><button class="mini" id="ha-hoje">Este mês</button><button class="mini" id="ha-prox" aria-label="Próximo mês">▶</button></div>`;
+  const regra = `<p class="sub" style="margin-top:14px">Regra: R$ 50 por hora de aula das turmas regulares (grupos competitivos como CIA JAM e K-JAM não entram). Bônus por turma no mês: mais de 10 alunos R$ 100, mais de 20 R$ 200, mais de 30 R$ 300. Aulas canceladas não contam; reposições contam.</p>`;
+  const p = profSel && profs[profSel];
+  if (!p) {
+    const lista = Object.values(profs).sort((a, b) => a.nome.localeCompare(b.nome));
+    area.innerHTML = `<div class="cabeca"><div><div class="etapa-texto">Professores · hora aula</div><h1 style="text-transform:capitalize">${nomeMes}</h1></div>${nav}</div>
+      <div class="numeros"><div class="numero destaque"><div class="rot">Total a pagar no mês</div><div class="val">${reais(soma(linhas, "total_centavos"))}</div></div>
+        <div class="numero"><div class="rot">Horas de aula</div><div class="val">${horasTxt(soma(linhas, "horas"))}</div></div>
+        <div class="numero"><div class="rot">Bônus</div><div class="val">${reais(soma(linhas, "bonus_centavos"))}</div></div></div>
+      <div class="lista">${lista.map((x) => `<div class="item"><div><div class="prin"><a href="#" data-prof="${esc(x.id)}" style="color:inherit">${esc(x.nome)}</a></div>
+        <div class="sec">${x.turmas.length} ${x.turmas.length === 1 ? "turma" : "turmas"} · ${horasTxt(soma(x.turmas, "horas"))} · aulas ${reais(soma(x.turmas, "valor_aulas_centavos"))} + bônus ${reais(soma(x.turmas, "bonus_centavos"))}</div></div>
+        <div class="val">${reais(soma(x.turmas, "total_centavos"))}</div><button class="mini" data-prof="${esc(x.id)}">Ver detalhes</button></div>`).join("") || '<div class="vazio">Nenhum professor com turma regular.</div>'}</div>${regra}`;
+  } else {
+    area.innerHTML = `<button class="limpar" id="ha-volta">← Voltar para professores</button>
+      <div class="cabeca"><div><div class="etapa-texto" style="text-transform:capitalize">Hora aula · ${nomeMes}</div><h1>${esc(p.nome)}</h1></div>${nav}</div>
+      <div class="numeros"><div class="numero destaque"><div class="rot">Total do mês</div><div class="val">${reais(soma(p.turmas, "total_centavos"))}</div></div>
+        <div class="numero"><div class="rot">Aulas (${horasTxt(soma(p.turmas, "horas"))})</div><div class="val">${reais(soma(p.turmas, "valor_aulas_centavos"))}</div></div>
+        <div class="numero"><div class="rot">Bônus</div><div class="val">${reais(soma(p.turmas, "bonus_centavos"))}</div></div></div>
+      <div class="lista">${p.turmas.map((t) => `<div class="item"><div><div class="prin">${esc(t.turma)} ${t.bonus_centavos ? `<span class="chip verde">Bônus ${reais(t.bonus_centavos)}</span>` : ""}</div>
+        <div class="sec">${t.aulas} aulas no mês (${t.aulas_ate_hoje} até hoje) · ${horasTxt(t.horas)} × R$ 50 = ${reais(t.valor_aulas_centavos)} · ${t.alunos} alunos${t.canceladas ? ` · ${t.canceladas} cancelada(s)` : ""}${t.reposicoes ? ` · ${t.reposicoes} reposição(ões)` : ""}</div></div>
+        <div class="val">${reais(t.total_centavos)}</div></div>`).join("")}</div>${regra}`;
+    $("#ha-volta").onclick = () => telaHoraAula();
+  }
+  $("#ha-ant").onclick = () => { mesHA = new Date(mesHA.getFullYear(), mesHA.getMonth() - 1, 1); telaHoraAula(profSel); };
+  $("#ha-prox").onclick = () => { mesHA = new Date(mesHA.getFullYear(), mesHA.getMonth() + 1, 1); telaHoraAula(profSel); };
+  $("#ha-hoje").onclick = () => { mesHA = null; telaHoraAula(profSel); };
+  area.querySelectorAll("[data-prof]").forEach((b) => b.onclick = (e) => { e.preventDefault(); telaHoraAula(b.dataset.prof); });
+}
+
+const TELAS = { inicio: ["Início", telaInicio], cobrancas: ["Cobranças", telaCobrancas], alunos: ["Alunos", telaAlunos], turmas: ["Turmas", telaTurmas], chamada: ["Chamada", telaChamada], horaaula: ["Hora aula", telaHoraAula], agenda: ["Agenda", telaAgenda] };
+let grupoAberto = false;
+const permitidas = () => usuario()?.papel === "admin" ? ["inicio", "cobrancas", "alunos", "turmas", "chamada", "horaaula", "agenda"] : ["chamada", "agenda"];
 
 async function abrir() {
   const telas = permitidas();
   const atual = telas.includes(location.hash.slice(1)) ? location.hash.slice(1) : telas[0];
-  $("#menu").innerHTML = telas.map((t) => `<a href="#${t}" class="${t === atual ? "ativo" : ""}">${ICONES[t]}<span>${TELAS[t][0]}</span></a>`).join("")
+  const link = (t, sub) => `<a href="#${t}" class="${t === atual ? "ativo" : ""}${sub ? " subitem" : ""}">${ICONES[t]}<span>${TELAS[t][0]}</span></a>`;
+  const grupoProf = ["chamada", "horaaula"].filter((t) => telas.includes(t));
+  const usaGrupo = grupoProf.length > 1;
+  const aberto = usaGrupo && (grupoAberto || grupoProf.includes(atual));
+  $("#menu").innerHTML = telas.filter((t) => !(usaGrupo && grupoProf.includes(t) && t !== grupoProf[0])).map((t) => usaGrupo && t === grupoProf[0]
+      ? `<a href="#" class="grupo${aberto ? " aberto" : ""}" id="m-prof">${ICONES.professores}<span>Professores</span><span class="seta">${aberto ? "▴" : "▾"}</span></a>
+         <div class="sub${aberto ? "" : " oculto"}" id="m-prof-sub">${grupoProf.map((g) => link(g, true)).join("")}</div>`
+      : link(t)).join("")
     + `<div class="quem">${esc(usuario().nome)}<br><button id="b-sair">Sair</button></div>`;
   $("#b-sair").onclick = () => { sair(); location.hash = ""; iniciar(); };
+  const mp = document.querySelector("#m-prof");
+  if (mp) mp.onclick = (e) => { e.preventDefault(); grupoAberto = !document.querySelector("#m-prof-sub").classList.toggle("oculto"); mp.querySelector(".seta").textContent = grupoAberto ? "▴" : "▾"; };
   area.innerHTML = '<div class="vazio">Carregando...</div>';
   try { await TELAS[atual][1](); } catch (e) { area.innerHTML = ""; aviso(e.message, "erro"); }
 }
