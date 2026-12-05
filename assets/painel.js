@@ -176,7 +176,7 @@ async function telaChamada() {
         ${a.situacao === "cancelada" && a.motivo_cancelamento ? " · " + esc(a.motivo_cancelamento) : ""}</div></div>
       ${comBotoes && a.situacao === "prevista"
         ? `<div class="acoes-item"><button class="mini amarelo" data-aula="${esc(a.id)}">Fazer chamada</button>${a.data === hoje ? `<button class="mini" data-cancelar="${esc(a.id)}">Cancelar aula</button>` : ""}</div>`
-        : status(a)}</div>`;
+        : a.situacao === "realizada" ? `<div class="acoes-item">${status(a)}<button class="mini" data-aula="${esc(a.id)}">Editar chamada</button></div>` : status(a)}</div>`;
 
   area.innerHTML = `<div class="cabeca"><div><div class="etapa-texto">${new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}</div>
       <h1>${admin ? "Aulas e chamadas" : "Aulas de hoje"}</h1></div></div>
@@ -205,6 +205,10 @@ async function telaChamada() {
 async function fazerChamada(aula) {
   const alunos = await rpc("alunos_da_turma", { p_turma: aula.turma_id, p_data: aula.data });
   const estado = Object.fromEntries(alunos.map((a) => [a.aluno_id, "presente"]));
+  if (aula.situacao === "realizada") {
+    const ja = await ler("frequencias", `select=aluno_id,situacao&aula_id=eq.${aula.id}`);
+    ja.forEach((f) => { if (f.aluno_id in estado) estado[f.aluno_id] = f.situacao === "falta" ? "falta" : f.situacao === "falta_justificada" ? "justificada" : "presente"; });
+  }
   const ciclo = { presente: "falta", falta: "justificada", justificada: "presente" };
   const rotulo = { presente: "Presente", falta: "Faltou", justificada: "Justificada" };
   area.innerHTML = `<div class="cabeca"><div><div class="etapa-texto">${aula.hora_inicio.slice(0, 5)} · chamada</div><h1>${esc(aula.turmas?.nome)}</h1></div></div>
@@ -213,6 +217,12 @@ async function fazerChamada(aula) {
       <div class="sec">${a.idade ?? ""} anos${a.contato_emergencia_telefone ? ` · emergência: ${esc(a.contato_emergencia_nome ?? "")} ${esc(fone(a.contato_emergencia_telefone))}` : ""}</div></div>
       <button class="estado" type="button">Presente</button></div>`).join("") || '<div class="vazio">Nenhum aluno matriculado nesta turma.</div>'}</div>
     <div class="acoes"><button class="botao secundario" id="b-voltar">Voltar</button><button class="botao principal" id="b-salvar">Salvar chamada</button></div>`;
+  area.querySelectorAll(".chamada-aluno").forEach((el) => {
+    const s = estado[el.dataset.id];
+    el.className = "chamada-aluno " + (s === "presente" ? "" : s === "falta" ? "falta" : "justificada");
+    el.querySelector(".estado").textContent = rotulo[s];
+  });
+  if (aula.situacao === "realizada") area.querySelector(".sub").textContent = "Editando a chamada já enviada. Toque no aluno para mudar: presente → faltou → justificada.";
   area.querySelectorAll(".chamada-aluno").forEach((el) => el.querySelector(".estado").onclick = () => {
     const id = el.dataset.id; estado[id] = ciclo[estado[id]];
     el.className = "chamada-aluno " + (estado[id] === "presente" ? "" : estado[id] === "falta" ? "falta" : "justificada");
