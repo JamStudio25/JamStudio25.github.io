@@ -557,27 +557,29 @@ async function telaHoraAula(profSel = null) {
   const profs = {};
   linhas.forEach((l) => { (profs[l.professor_id] ??= { id: l.professor_id, nome: l.professor, turmas: [] }).turmas.push(l); });
   const soma = (arr, k) => arr.reduce((s, x) => s + Number(x[k] || 0), 0);
-  const horasTxt = (h) => `${Number(h).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}h`;
+  const pend = (n) => n ? `<span class="chip vermelho">${n} ${n === 1 ? "chamada pendente" : "chamadas pendentes"}</span>` : "";
   const nav = `<div class="acoes-item"><button class="mini" id="ha-ant" aria-label="Mês anterior">◀</button><button class="mini" id="ha-hoje">Este mês</button><button class="mini" id="ha-prox" aria-label="Próximo mês">▶</button></div>`;
-  const regra = `<p class="sub" style="margin-top:14px">Regra: R$ 50 por aula dada nas turmas regulares (grupos competitivos como CIA JAM e K-JAM não entram). Bônus por turma no mês: mais de 10 alunos R$ 100, mais de 20 R$ 200, mais de 30 R$ 300. Aulas canceladas e dias marcados na Agenda como “Feriado / sem aula” (ex.: recesso) não contam; reposições contam.</p>`;
+  const regra = `<p class="sub" style="margin-top:14px">Regra: conta só aula com <strong>chamada feita</strong>, R$ 50 por aula, nas turmas regulares (grupos competitivos como CIA JAM e K-JAM não entram). Aula sem chamada ou cancelada não conta. Chamada atrasada pode ser feita em Professores → Chamada e passa a contar. Bônus por turma no mês, se o professor deu aula nela: mais de 10 alunos R$ 100, mais de 20 R$ 200, mais de 30 R$ 300.</p>`;
   const p = profSel && profs[profSel];
   if (!p) {
     const lista = Object.values(profs).sort((a, b) => a.nome.localeCompare(b.nome));
+    const pendTot = soma(linhas, "chamadas_pendentes");
     area.innerHTML = `<div class="cabeca"><div><div class="etapa-texto">Professores · hora aula</div><h1 style="text-transform:capitalize">${nomeMes}</h1></div>${nav}</div>
-      <div class="numeros"><div class="numero destaque"><div class="rot">Total a pagar no mês</div><div class="val">${reais(soma(linhas, "total_centavos"))}</div></div>
-        <div class="numero"><div class="rot">Aulas no mês</div><div class="val">${soma(linhas, "aulas")}</div></div>
+      <div class="numeros"><div class="numero destaque"><div class="rot">Total a pagar até agora</div><div class="val">${reais(soma(linhas, "total_centavos"))}</div></div>
+        <div class="numero"><div class="rot">Aulas dadas</div><div class="val">${soma(linhas, "aulas_dadas")}</div></div>
+        <div class="numero ${pendTot ? "alerta" : ""}"><div class="rot">Chamadas pendentes</div><div class="val">${pendTot}</div></div>
         <div class="numero"><div class="rot">Bônus</div><div class="val">${reais(soma(linhas, "bonus_centavos"))}</div></div></div>
-      <div class="lista">${lista.map((x) => `<div class="item"><div><div class="prin"><a href="#" data-prof="${esc(x.id)}" style="color:inherit">${esc(x.nome)}</a></div>
-        <div class="sec">${x.turmas.length} ${x.turmas.length === 1 ? "turma" : "turmas"} · ${soma(x.turmas, "aulas")} aulas · ${reais(soma(x.turmas, "valor_aulas_centavos"))} + bônus ${reais(soma(x.turmas, "bonus_centavos"))}</div></div>
+      <div class="lista">${lista.map((x) => `<div class="item"><div><div class="prin"><a href="#" data-prof="${esc(x.id)}" style="color:inherit">${esc(x.nome)}</a> ${pend(soma(x.turmas, "chamadas_pendentes"))}</div>
+        <div class="sec">${soma(x.turmas, "aulas_dadas")} aulas dadas · ${reais(soma(x.turmas, "valor_aulas_centavos"))} + bônus ${reais(soma(x.turmas, "bonus_centavos"))} · ainda faltam ${soma(x.turmas, "previstas")} aulas no mês</div></div>
         <div class="val">${reais(soma(x.turmas, "total_centavos"))}</div><button class="mini" data-prof="${esc(x.id)}">Ver detalhes</button></div>`).join("") || '<div class="vazio">Nenhum professor com turma regular.</div>'}</div>${regra}`;
   } else {
     area.innerHTML = `<button class="limpar" id="ha-volta">← Voltar para professores</button>
       <div class="cabeca"><div><div class="etapa-texto" style="text-transform:capitalize">Hora aula · ${nomeMes}</div><h1>${esc(p.nome)}</h1></div>${nav}</div>
-      <div class="numeros"><div class="numero destaque"><div class="rot">Total do mês</div><div class="val">${reais(soma(p.turmas, "total_centavos"))}</div></div>
-        <div class="numero"><div class="rot">${soma(p.turmas, "aulas")} aulas × R$ 50</div><div class="val">${reais(soma(p.turmas, "valor_aulas_centavos"))}</div></div>
+      <div class="numeros"><div class="numero destaque"><div class="rot">Total até agora</div><div class="val">${reais(soma(p.turmas, "total_centavos"))}</div></div>
+        <div class="numero"><div class="rot">${soma(p.turmas, "aulas_dadas")} aulas × R$ 50</div><div class="val">${reais(soma(p.turmas, "valor_aulas_centavos"))}</div></div>
         <div class="numero"><div class="rot">Bônus</div><div class="val">${reais(soma(p.turmas, "bonus_centavos"))}</div></div></div>
-      <div class="lista">${p.turmas.map((t) => `<div class="item"><div><div class="prin">${esc(t.turma)} ${t.bonus_centavos ? `<span class="chip verde">Bônus ${reais(t.bonus_centavos)}</span>` : ""}</div>
-        <div class="sec">${t.aulas} aulas no mês (${t.aulas_ate_hoje} até hoje) × R$ 50 = ${reais(t.valor_aulas_centavos)} · ${t.alunos} alunos${t.canceladas ? ` · ${t.canceladas} cancelada(s)` : ""}${t.reposicoes ? ` · ${t.reposicoes} reposição(ões)` : ""}</div></div>
+      <div class="lista">${p.turmas.map((t) => `<div class="item"><div><div class="prin">${esc(t.turma)} ${t.bonus_centavos ? `<span class="chip verde">Bônus ${reais(t.bonus_centavos)}</span>` : ""} ${pend(t.chamadas_pendentes)}</div>
+        <div class="sec">${t.aulas_dadas} aulas dadas × R$ 50 = ${reais(t.valor_aulas_centavos)} · ${t.alunos} alunos${t.canceladas ? ` · ${t.canceladas} cancelada(s)` : ""}${t.reposicoes ? ` · ${t.reposicoes} reposição(ões)` : ""}${t.previstas ? ` · faltam ${t.previstas} no mês` : ""}</div></div>
         <div class="val">${reais(t.total_centavos)}</div></div>`).join("")}</div>${regra}`;
     $("#ha-volta").onclick = () => telaHoraAula();
   }
