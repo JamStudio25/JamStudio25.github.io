@@ -560,6 +560,8 @@ async function telaHoraAula(profSel = null) {
   const pend = (n) => n ? `<span class="chip vermelho">${n} ${n === 1 ? "chamada pendente" : "chamadas pendentes"}</span>` : "";
   const nav = `<div class="acoes-item"><button class="mini" id="ha-ant" aria-label="Mês anterior">◀</button><button class="mini" id="ha-hoje">Este mês</button><button class="mini" id="ha-prox" aria-label="Próximo mês">▶</button></div>`;
   const regra = `<p class="sub" style="margin-top:14px">Regra: conta só aula com <strong>chamada feita</strong>, R$ 50 por aula, nas turmas regulares (grupos competitivos como CIA JAM e K-JAM não entram). Aula sem chamada ou cancelada não conta. Chamada atrasada pode ser feita em Professores → Chamada e passa a contar. Bônus por turma no mês, se o professor deu aula nela: mais de 10 alunos R$ 100, mais de 20 R$ 200, mais de 30 R$ 300.</p>`;
+  const admin = usuario().papel === "admin";
+  if (!admin) profSel = Object.keys(profs)[0] ?? null;
   const p = profSel && profs[profSel];
   if (!p) {
     const lista = Object.values(profs).sort((a, b) => a.nome.localeCompare(b.nome));
@@ -581,7 +583,7 @@ async function telaHoraAula(profSel = null) {
       <div class="lista">${p.turmas.map((t) => `<div class="item"><div><div class="prin">${esc(t.turma)} ${t.bonus_centavos ? `<span class="chip verde">Bônus ${reais(t.bonus_centavos)}</span>` : ""} ${pend(t.chamadas_pendentes)}</div>
         <div class="sec">${t.aulas_dadas} aulas dadas × R$ 50 = ${reais(t.valor_aulas_centavos)} · ${t.alunos} alunos${t.canceladas ? ` · ${t.canceladas} cancelada(s)` : ""}${t.reposicoes ? ` · ${t.reposicoes} reposição(ões)` : ""}${t.previstas ? ` · faltam ${t.previstas} no mês` : ""}</div></div>
         <div class="val">${reais(t.total_centavos)}</div></div>`).join("")}</div>${regra}`;
-    $("#ha-volta").onclick = () => telaHoraAula();
+    if (admin) $("#ha-volta").onclick = () => telaHoraAula(); else $("#ha-volta").remove();
   }
   $("#ha-ant").onclick = () => { mesHA = new Date(mesHA.getFullYear(), mesHA.getMonth() - 1, 1); telaHoraAula(profSel); };
   $("#ha-prox").onclick = () => { mesHA = new Date(mesHA.getFullYear(), mesHA.getMonth() + 1, 1); telaHoraAula(profSel); };
@@ -591,7 +593,7 @@ async function telaHoraAula(profSel = null) {
 
 const TELAS = { inicio: ["Início", telaInicio], cobrancas: ["Cobranças", telaCobrancas], alunos: ["Alunos", telaAlunos], turmas: ["Turmas", telaTurmas], chamada: ["Chamada", telaChamada], horaaula: ["Hora aula", telaHoraAula], agenda: ["Agenda", telaAgenda] };
 let grupoAberto = false;
-const permitidas = () => usuario()?.papel === "admin" ? ["inicio", "cobrancas", "alunos", "turmas", "chamada", "horaaula", "agenda"] : ["chamada", "agenda"];
+const permitidas = () => usuario()?.papel === "admin" ? ["inicio", "cobrancas", "alunos", "turmas", "chamada", "horaaula", "agenda"] : ["chamada", "horaaula", "agenda"];
 
 async function abrir() {
   const telas = permitidas();
@@ -601,7 +603,7 @@ async function abrir() {
   const usaGrupo = grupoProf.length > 1;
   const aberto = usaGrupo && (grupoAberto || grupoProf.includes(atual));
   $("#menu").innerHTML = telas.filter((t) => !(usaGrupo && grupoProf.includes(t) && t !== grupoProf[0])).map((t) => usaGrupo && t === grupoProf[0]
-      ? `<a href="#" class="grupo${aberto ? " aberto" : ""}" id="m-prof">${ICONES.professores}<span>Professores</span><span class="seta">${aberto ? "▴" : "▾"}</span></a>
+      ? `<a href="#" class="grupo${aberto ? " aberto" : ""}" id="m-prof">${ICONES.professores}<span>${usuario().papel === "admin" ? "Professores" : "Minhas aulas"}</span><span class="seta">${aberto ? "▴" : "▾"}</span></a>
          <div class="sub${aberto ? "" : " oculto"}" id="m-prof-sub">${grupoProf.map((g) => link(g, true)).join("")}</div>`
       : link(t)).join("")
     + `<div class="quem">${esc(usuario().nome)}<br><button id="b-sair">Sair</button></div>`;
