@@ -24,6 +24,7 @@ const ICONES = {
   agenda: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="8" cy="15" r="1"/><circle cx="12" cy="15" r="1"/><circle cx="16" cy="15" r="1"/></svg>',
   professores: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="3.5"/><path d="M5 21c.8-4 3.6-6.5 7-6.5s6.2 2.5 7 6.5"/></svg>',
   horaaula: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  conciliacao: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 21h18"/></svg>',
   chamada: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v3h6V3M9 12l2 2 4-4"/></svg>',
 };
 
@@ -601,9 +602,259 @@ async function telaHoraAula(profSel = null) {
   area.querySelectorAll("[data-prof]").forEach((b) => b.onclick = (e) => { e.preventDefault(); telaHoraAula(b.dataset.prof); });
 }
 
-const TELAS = { inicio: ["Início", telaInicio], cobrancas: ["Cobranças", telaCobrancas], alunos: ["Alunos", telaAlunos], turmas: ["Turmas", telaTurmas], chamada: ["Chamada", telaChamada], horaaula: ["Hora aula", telaHoraAula], agenda: ["Agenda", telaAgenda] };
+// ---------------------------------------------------------------------
+// CONCILIAÇÃO BANCÁRIA (admin)
+// ---------------------------------------------------------------------
+const CAT_SAIDA = ["Aluguel", "Professores", "Contas (luz, água, internet)", "Material e figurino", "Eventos e competições", "Marketing", "Impostos e taxas", "Manutenção", "Retirada dos sócios", "Transferência entre contas", "Outros"];
+const CAT_ENTRADA = ["Evento / ingressos", "Venda de produtos", "Patrocínio / apoio", "Aporte dos sócios", "Transferência entre contas", "Rendimento", "Outros"];
+const semAcento = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+
+// Lê o arquivo do banco (OFX ou CSV) e devolve [{data, descricao, valor_centavos, chave, documento}]
+async function lerExtrato(arquivo) {
+  const buf = await arquivo.arrayBuffer();
+  let txt;
+  try { txt = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch { txt = new TextDecoder("windows-1252").decode(buf); }
+  const num = (s) => {
+    let v = String(s ?? "").replace(/R\$|\s/g, "");
+    let neg = /^\(.*\)$/.test(v) || /-$/.test(v) || /D$/i.test(v);
+    v = v.replace(/[()DC+]/gi, "").replace(/-$/, "");
+    if (v.startsWith("-")) { neg = true; v = v.slice(1); }
+    if (/,\d{1,2}$/.test(v)) v = v.replace(/\./g, "").replace(",", "."); else v = v.replace(/,/g, "");
+    const n = Math.round(Number(v) * 100);
+    return Number.isFinite(n) ? (neg ? -n : n) : NaN;
+  };
+  const data = (s) => {
+    s = String(s ?? "").trim();
+    let m = s.match(/^(\d{4})(\d{2})(\d{2})/); if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); if (m) return `${m[3].length === 2 ? "20" + m[3] : m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+    return null;
+  };
+  const vistos = {};
+  const chaveCsv = (l) => { const b = `${l.data}|${l.valor_centavos}|${semAcento(l.descricao)}`; vistos[b] = (vistos[b] ?? 0) + 1; return `csv:${b}|${vistos[b]}`; };
+
+  if (/<OFX>/i.test(txt) || /<STMTTRN>/i.test(txt)) {
+    const blocos = txt.match(/<STMTTRN>[\s\S]*?(?=<\/STMTTRN>|<STMTTRN>|<\/BANKTRANLIST>)/gi) ?? [];
+    const campo = (b, t) => (b.match(new RegExp(`<${t}>([^<\\r\\n]*)`, "i"))?.[1] ?? "").trim();
+    return blocos.map((b) => {
+      const l = { data: data(campo(b, "DTPOSTED")), valor_centavos: num(campo(b, "TRNAMT")),
+        descricao: [campo(b, "NAME"), campo(b, "MEMO")].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(" · "),
+        documento: campo(b, "FITID") || campo(b, "CHECKNUM") };
+      l.chave = l.documento ? `ofx:${l.documento}|${l.data}|${l.valor_centavos}` : chaveCsv(l);
+      return l;
+    }).filter((l) => l.data && Number.isFinite(l.valor_centavos) && l.valor_centavos !== 0);
+  }
+
+  const linhas = txt.split(/\r?\n/).filter((l) => l.trim());
+  const sep = (linhas.slice(0, 15).join("\n").match(/;/g)?.length ?? 0) > (linhas.slice(0, 15).join("\n").match(/,/g)?.length ?? 0) / 2 ? ";" : ",";
+  const partes = (l) => { const out = []; let cur = "", q = false;
+    for (const ch of l) { if (ch === '"') q = !q; else if (ch === sep && !q) { out.push(cur.trim()); cur = ""; } else cur += ch; }
+    out.push(cur.trim()); return out; };
+  const tabela = linhas.map(partes);
+  const iCab = tabela.findIndex((r) => r.some((c) => /^data/i.test(semAcento(c).trim())));
+  if (iCab < 0) throw new Error("Não encontrei a coluna \"Data\" no arquivo. Exporte o extrato em OFX, ou em CSV com as colunas Data, Descrição e Valor.");
+  const cab = tabela[iCab].map((c) => semAcento(c).trim());
+  const col = (re) => cab.findIndex((c) => re.test(c));
+  const cData = col(/^DATA/), cDesc = col(/HIST|DESCRI|LANC|MEMO|DETALHE|TITULO|NOME|ESTABELEC/), cValor = col(/^VALOR|MONTANTE|QUANTIA/);
+  const cCred = col(/CRED|ENTRADA/), cDeb = col(/DEBI|SAIDA/);
+  if (cValor < 0 && cCred < 0 && cDeb < 0) throw new Error("Não encontrei a coluna de valor no arquivo. Exporte o extrato em OFX, se o banco permitir.");
+  return tabela.slice(iCab + 1).map((r) => {
+    let v = NaN;
+    if (cValor >= 0 && r[cValor]) v = num(r[cValor]);
+    else { const c = cCred >= 0 && r[cCred] ? Math.abs(num(r[cCred])) : 0, d = cDeb >= 0 && r[cDeb] ? Math.abs(num(r[cDeb])) : 0; v = c - d; }
+    const l = { data: data(r[cData]), valor_centavos: v, descricao: cDesc >= 0 ? r[cDesc] : "", documento: "" };
+    if (/^SALDO/.test(semAcento(l.descricao).trim())) return null;
+    l.chave = chaveCsv(l);
+    return l;
+  }).filter((l) => l && l.data && Number.isFinite(l.valor_centavos) && l.valor_centavos !== 0);
+}
+
+let mesConc = null, verConciliados = false;
+async function telaConciliacao() {
+  if (!document.getElementById("css-conc")) document.head.insertAdjacentHTML("beforeend", `<style id="css-conc">
+.conc .entrada{color:var(--ok)}.conc .saida{color:var(--erro)}
+.conc .item.lanc{align-items:flex-start}.conc .item.lanc>div:first-child{flex:1 1 260px;min-width:0}
+.conc .sug{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.conc .sug .mini{min-height:36px;font-size:13px;padding:6px 10px;text-align:left}
+.conc .sug .mini.forte{background:var(--ok-claro);border-color:var(--ok);color:#145C29}
+.conc .direita{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.conc .cats{display:grid;gap:6px}.conc .cat{display:grid;grid-template-columns:minmax(120px,200px) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px}
+.conc .cat .barra{height:12px;border-radius:6px;background:var(--erro);opacity:.75}
+.conc details summary{cursor:pointer;font-weight:700;padding:4px 0}
+.conc .passo{display:grid;grid-template-columns:28px 1fr;gap:8px;font-size:14px;margin:6px 0}
+.conc .passo b{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--amarelo);color:#111;font-size:13px}
+</style>`);
+  const hoje = new Date();
+  if (!mesConc) mesConc = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const ini = iso(mesConc), fim = iso(new Date(mesConc.getFullYear(), mesConc.getMonth() + 1, 0));
+  const jan0 = iso(new Date(mesConc.getFullYear(), mesConc.getMonth() - 1, 1)), jan1 = iso(new Date(mesConc.getFullYear(), mesConc.getMonth() + 2, 0));
+  const nomeMes = mesConc.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  const selPag = "id,valor_centavos,forma,origem,pago_em,cobrancas(descricao,alunos(nome))";
+  const [lanc, pagsJanela, abertas, ligados] = await Promise.all([
+    ler("extrato_lancamentos", `select=*,pagamentos(${selPag})&data=gte.${ini}&data=lte.${fim}&order=data,valor_centavos.desc`),
+    ler("pagamentos", `select=${selPag}&pago_em=gte.${jan0}T00:00:00-03:00&pago_em=lte.${jan1}T23:59:59-03:00&order=pago_em`),
+    ler("vw_cobrancas", "situacao=in.(aberta,vencida)&order=vencimento"),
+    ler("extrato_lancamentos", `select=pagamento_id&pagamento_id=not.is.null&data=gte.${jan0}&data=lte.${jan1}`),
+  ]);
+  const usados = new Set(ligados.map((l) => l.pagamento_id));
+  const livres = pagsJanela.filter((p) => !usados.has(p.id));
+  const dataPag = (p) => new Date(p.pago_em).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const dias = (a, b) => Math.round((new Date(a + "T12:00") - new Date(b + "T12:00")) / 864e5);
+  const nomePag = (p) => `${p.cobrancas?.alunos?.nome ?? "?"} · ${(p.cobrancas?.descricao ?? "").replace(" — JAM Studio", "")}`;
+  const FORMA = { pix: "PIX", cartao: "cartão", dinheiro: "dinheiro", transferencia: "transferência", outro: "outro" };
+  const sinal = (v) => `<span class="${v > 0 ? "entrada" : "saida"}">${v > 0 ? "+" : "−"} ${reais(Math.abs(v))}</span>`;
+
+  const pend = lanc.filter((l) => l.situacao === "pendente");
+  const feitos = lanc.filter((l) => l.situacao !== "pendente");
+  const ent = lanc.filter((l) => l.valor_centavos > 0).reduce((s, l) => s + l.valor_centavos, 0);
+  const sai = lanc.filter((l) => l.valor_centavos < 0).reduce((s, l) => s - l.valor_centavos, 0);
+  const pagsMes = pagsJanela.filter((p) => dataPag(p) >= ini && dataPag(p) <= fim);
+  const dinheiro = pagsMes.filter((p) => p.forma === "dinheiro").reduce((s, p) => s + p.valor_centavos, 0);
+  const semExtrato = pagsMes.filter((p) => p.forma !== "dinheiro" && !usados.has(p.id));
+
+  // Sugestões para cada entrada pendente
+  const sugestoes = (l) => {
+    if (l.valor_centavos <= 0) return [];
+    const desc = semAcento(l.descricao);
+    const bateNome = (...nomes) => nomes.some((n) => { const w = semAcento(n).split(/\s+/).filter((x) => x.length > 2); return w.length >= 2 && w.filter((x) => desc.includes(x)).length >= 2; });
+    const s = [];
+    livres.forEach((p) => {
+      const d = Math.abs(dias(l.data, dataPag(p)));
+      if (p.valor_centavos === l.valor_centavos && d <= 5) s.push({ tipo: "pag", id: p.id, forte: true, peso: 3 - d / 10, txt: `É o pagamento de ${nomePag(p)} (${FORMA[p.forma]}, ${dataBR(dataPag(p))})` });
+      else if (p.forma === "cartao" && l.valor_centavos < p.valor_centavos && l.valor_centavos >= p.valor_centavos * 0.9 && d <= 35)
+        s.push({ tipo: "pag", id: p.id, peso: 1.5, txt: `Cartão de ${nomePag(p)}: ${reais(p.valor_centavos)} menos ${reais(p.valor_centavos - l.valor_centavos)} de taxa` });
+    });
+    abertas.forEach((c) => {
+      const valorBate = [c.total_atualizado_centavos, c.valor_liquido_centavos].includes(l.valor_centavos);
+      const nome = bateNome(c.aluno, c.contato_nome ?? "");
+      if (valorBate || nome) s.push({ tipo: "cob", id: c.id, forte: valorBate && nome, peso: (valorBate ? 2 : 0) + (nome ? 1 : 0),
+        txt: `Dar baixa: ${c.aluno} · ${c.descricao.replace(" — JAM Studio", "")} (${reais(c.total_atualizado_centavos)}${c.situacao === "vencida" ? ", vencida" : ""})${nome && !valorBate ? " · nome confere, valor diferente" : ""}` });
+    });
+    return s.sort((a, b) => b.peso - a.peso).slice(0, 3);
+  };
+
+  const linhaPend = (l) => {
+    const sug = sugestoes(l);
+    return `<div class="item lanc"><div>
+        <div class="prin">${esc(l.descricao)}</div>
+        <div class="sec">${dataBR(l.data)}${l.arquivo ? " · " + esc(l.arquivo) : ""}</div>
+        ${sug.length ? `<div class="sug">${sug.map((x) => `<button class="mini${x.forte ? " forte" : ""}" data-sug="${x.tipo}" data-l="${esc(l.id)}" data-alvo="${esc(x.id)}">✓ ${esc(x.txt)}</button>`).join("")}</div>` : ""}
+      </div>
+      <div class="direita"><div class="val">${sinal(l.valor_centavos)}</div>
+        <div class="acoes-item">${l.valor_centavos > 0 ? `<button class="mini" data-escolher="${esc(l.id)}">De aluno…</button>` : ""}
+          <button class="mini" data-cat="${esc(l.id)}">${l.valor_centavos > 0 ? "Outra entrada" : "Categoria"}</button>
+          <button class="mini" data-ign="${esc(l.id)}" title="Não precisa conciliar">Ignorar</button></div></div></div>`;
+  };
+  const linhaFeito = (l) => `<div class="item"><div>
+      <div class="prin">${esc(l.descricao)} ${l.situacao === "ignorado" ? '<span class="chip">Ignorado</span>' : l.pagamento_id ? '<span class="chip verde">Aluno</span>' : `<span class="chip amarelo">${esc(l.categoria)}</span>`}</div>
+      <div class="sec">${dataBR(l.data)}${l.pagamentos ? " · " + esc(nomePag(l.pagamentos)) : ""}${l.observacao ? " · " + esc(l.observacao) : ""}</div></div>
+      <div class="val">${sinal(l.valor_centavos)}</div><button class="mini" data-desfazer="${esc(l.id)}">Desfazer</button></div>`;
+
+  const cats = {};
+  lanc.filter((l) => l.valor_centavos < 0 && l.situacao === "conciliado").forEach((l) => cats[l.categoria] = (cats[l.categoria] ?? 0) - l.valor_centavos);
+  const catOrd = Object.entries(cats).sort((a, b) => b[1] - a[1]);
+  const maxCat = Math.max(1, ...catOrd.map((c) => c[1]));
+  const nav = `<div class="acoes-item"><button class="mini" id="cc-ant" aria-label="Mês anterior">◀</button><button class="mini" id="cc-hoje">Este mês</button><button class="mini" id="cc-prox" aria-label="Próximo mês">▶</button><button class="mini amarelo" id="cc-imp">Importar extrato</button></div>`;
+
+  area.innerHTML = `<div class="conc"><div class="cabeca"><div><div class="etapa-texto">Financeiro · conciliação bancária</div><h1 style="text-transform:capitalize">${nomeMes}</h1></div>${nav}</div>
+    <input type="file" id="cc-arq" accept=".ofx,.csv,.txt" hidden>
+    <div class="numeros">
+      <div class="numero"><div class="rot">Entradas no banco</div><div class="val">${reais(ent)}</div></div>
+      <div class="numero"><div class="rot">Saídas no banco</div><div class="val">${reais(sai)}</div></div>
+      <div class="numero destaque"><div class="rot">Resultado do mês</div><div class="val">${ent - sai < 0 ? "− " : ""}${reais(Math.abs(ent - sai))}</div></div>
+      <div class="numero ${pend.length ? "alerta" : ""}"><div class="rot">A conciliar</div><div class="val">${pend.length}</div></div></div>
+    ${!lanc.length ? `<div class="cartao"><h2>Como funciona</h2>
+      <div class="passo"><b>1</b><span>No app ou internet banking da conta do JAM, abra o <strong>extrato do mês</strong> e exporte em <strong>OFX</strong> (às vezes aparece como "Money" ou "Quicken"). Se não tiver OFX, use <strong>CSV</strong>. PDF não funciona.</span></div>
+      <div class="passo"><b>2</b><span>Toque em <strong>Importar extrato</strong> e escolha o arquivo. Pode importar o mesmo período de novo sem medo: o que já estava aqui não duplica.</span></div>
+      <div class="passo"><b>3</b><span>O sistema liga sozinho cada PIX recebido ao pagamento do aluno quando o valor e a data batem. O que sobrar aparece aqui com sugestões: é só tocar na certa.</span></div>
+      <div class="passo"><b>4</b><span>Nas saídas, escolha a categoria (aluguel, professores, contas...). No fim, você vê para onde foi o dinheiro do mês.</span></div></div>` : ""}
+    ${pend.length ? `<div class="cartao"><h2>A conciliar (${pend.length})</h2><p class="sub">Toque na sugestão verde quando ela estiver certa. Se o PIX era de um aluno com cobrança em aberto, a baixa é feita na hora.</p>
+      <div class="lista">${pend.map(linhaPend).join("")}</div></div>` : lanc.length ? `<div class="aviso ok">Tudo conciliado neste mês. 🎉</div>` : ""}
+    ${semExtrato.length && lanc.length ? `<div class="cartao"><h2>Pagos no sistema, mas não achados no extrato (${semExtrato.length})</h2>
+      <p class="sub">Pagamentos registrados no mês que ainda não têm entrada no banco. Cartão costuma cair alguns dias (ou semanas) depois. Se passar muito tempo, vale conferir.</p>
+      <div class="lista">${semExtrato.map((p) => `<div class="item"><div><div class="prin">${esc(p.cobrancas?.alunos?.nome ?? "")}</div>
+        <div class="sec">${esc((p.cobrancas?.descricao ?? "").replace(" — JAM Studio", ""))} · ${FORMA[p.forma]}${p.origem === "infinitepay" ? " (InfinitePay)" : ""} · ${dataBR(dataPag(p))}</div></div>
+        <div class="val">${reais(p.valor_centavos)}</div></div>`).join("")}</div></div>` : ""}
+    ${dinheiro ? `<p class="sub">Recebido em dinheiro no mês (não passa pelo banco): <strong>${reais(dinheiro)}</strong>.</p>` : ""}
+    ${catOrd.length ? `<div class="cartao"><h2>Para onde foi o dinheiro</h2><div class="cats">${catOrd.map(([c, v]) => `<div class="cat"><span>${esc(c)}</span><div><div class="barra" style="width:${Math.max(3, v / maxCat * 100)}%"></div></div><strong>${reais(v)}</strong></div>`).join("")}</div></div>` : ""}
+    ${feitos.length ? `<div class="cartao"><details ${verConciliados ? "open" : ""} id="cc-det"><summary>Já conciliados (${feitos.length})</summary>
+      <div class="lista" style="margin-top:10px">${feitos.map(linhaFeito).join("")}</div></details></div>` : ""}</div>`;
+
+  const recarregar = async (msg) => { await telaConciliacao(); if (msg) aviso(msg); };
+  $("#cc-ant").onclick = () => { mesConc = new Date(mesConc.getFullYear(), mesConc.getMonth() - 1, 1); telaConciliacao(); };
+  $("#cc-prox").onclick = () => { mesConc = new Date(mesConc.getFullYear(), mesConc.getMonth() + 1, 1); telaConciliacao(); };
+  $("#cc-hoje").onclick = () => { mesConc = null; telaConciliacao(); };
+  $("#cc-det")?.addEventListener("toggle", (e) => verConciliados = e.target.open);
+  $("#cc-imp").onclick = () => $("#cc-arq").click();
+  $("#cc-arq").onchange = async (e) => {
+    const arq = e.target.files[0]; e.target.value = "";
+    if (!arq) return;
+    let itens;
+    try { itens = await lerExtrato(arq); } catch (err) { aviso(err.message, "erro"); return; }
+    if (!itens.length) { aviso("Não achei lançamentos nesse arquivo. Confira se é o extrato em OFX ou CSV.", "erro"); return; }
+    const datas = itens.map((i) => i.data).sort();
+    const e1 = itens.filter((i) => i.valor_centavos > 0).reduce((s, i) => s + i.valor_centavos, 0), s1 = itens.filter((i) => i.valor_centavos < 0).reduce((s, i) => s - i.valor_centavos, 0);
+    dialogo(`<h2>Importar extrato</h2><p class="sub">${esc(arq.name)}</p>
+      <p><strong>${itens.length}</strong> lançamentos de ${dataBR(datas[0])} a ${dataBR(datas[datas.length - 1])}.<br>Entradas: <strong>${reais(e1)}</strong> · Saídas: <strong>${reais(s1)}</strong></p>
+      <p class="sub">O que já foi importado antes não duplica.</p>`,
+      async () => {
+        const r = await rpc("importar_extrato", { p_lancamentos: itens, p_arquivo: arq.name });
+        const [a, m] = datas[datas.length - 1].split("-"); mesConc = new Date(Number(a), Number(m) - 1, 1);
+        await recarregar(`${r.novos} lançamento(s) novo(s)${r.repetidos ? `, ${r.repetidos} já estavam aqui` : ""}. ${r.automaticos} conciliado(s) automaticamente.`);
+      });
+  };
+  area.querySelectorAll("[data-sug]").forEach((b) => b.onclick = async () => {
+    b.disabled = true;
+    try {
+      if (b.dataset.sug === "pag") await rpc("conciliar_com_pagamento", { p_lancamento: b.dataset.l, p_pagamento: b.dataset.alvo });
+      else await rpc("conciliar_com_cobranca", { p_lancamento: b.dataset.l, p_cobranca: b.dataset.alvo, p_forma: "pix" });
+      await recarregar(b.dataset.sug === "pag" ? "Conciliado." : "Baixa feita e conciliado.");
+    } catch (err) { aviso(err.message, "erro"); b.disabled = false; }
+  });
+  area.querySelectorAll("[data-escolher]").forEach((b) => b.onclick = () => {
+    const l = lanc.find((x) => x.id === b.dataset.escolher);
+    const ops = [...livres.map((p) => ({ v: "pag:" + p.id, t: `Já pago · ${nomePag(p)} · ${reais(p.valor_centavos)} · ${dataBR(dataPag(p))}` })),
+      ...abertas.map((c) => ({ v: "cob:" + c.id, t: `Em aberto · ${c.aluno} · ${c.descricao.replace(" — JAM Studio", "")} · ${reais(c.total_atualizado_centavos)}` }))]
+      .sort((a, b) => a.t.localeCompare(b.t, "pt-BR"));
+    dialogo(`<h2>De qual aluno é?</h2><p class="sub">${dataBR(l.data)} · ${esc(l.descricao)} · <strong>${reais(l.valor_centavos)}</strong></p>
+      <input class="busca" id="d-busca" type="search" placeholder="Buscar pelo nome">
+      <select id="d-alvo" class="busca" size="8">${ops.map((o) => `<option value="${esc(o.v)}">${esc(o.t)}</option>`).join("")}</select>
+      <p class="sub">"Em aberto" dá a baixa na cobrança com o valor que entrou no banco. "Já pago" só liga ao pagamento que já estava registrado.</p>`,
+      async (f) => {
+        const v = f.querySelector("#d-alvo").value;
+        if (!v) throw new Error("Escolha um aluno da lista.");
+        const [tipo, id] = v.split(":");
+        if (tipo === "pag") await rpc("conciliar_com_pagamento", { p_lancamento: l.id, p_pagamento: id });
+        else await rpc("conciliar_com_cobranca", { p_lancamento: l.id, p_cobranca: id, p_forma: "pix" });
+        await recarregar("Conciliado.");
+      });
+    const sel = $("#d-alvo");
+    $("#d-busca").oninput = (e) => { const q = semAcento(e.target.value); [...sel.options].forEach((o) => o.hidden = !!q && !semAcento(o.text).includes(q)); };
+  });
+  area.querySelectorAll("[data-cat]").forEach((b) => b.onclick = () => {
+    const l = lanc.find((x) => x.id === b.dataset.cat);
+    const lista = l.valor_centavos > 0 ? CAT_ENTRADA : CAT_SAIDA;
+    dialogo(`<h2>${l.valor_centavos > 0 ? "Outra entrada" : "Categoria da saída"}</h2><p class="sub">${dataBR(l.data)} · ${esc(l.descricao)} · <strong>${reais(Math.abs(l.valor_centavos))}</strong></p>
+      <div class="campo"><label for="d-cat">Categoria</label><select id="d-cat" class="busca">${lista.map((c) => `<option>${esc(c)}</option>`).join("")}</select></div>
+      <div class="campo"><label for="d-obs">Observação (opcional)</label><input id="d-obs" type="text" placeholder="Ex.: aluguel de dezembro"></div>`,
+      async (f) => { await rpc("classificar_lancamento", { p_lancamento: l.id, p_situacao: "conciliado", p_categoria: f.querySelector("#d-cat").value, p_obs: f.querySelector("#d-obs").value }); await recarregar("Salvo."); });
+  });
+  area.querySelectorAll("[data-ign]").forEach((b) => b.onclick = async () => {
+    b.disabled = true;
+    try { await rpc("classificar_lancamento", { p_lancamento: b.dataset.ign, p_situacao: "ignorado" }); await recarregar("Lançamento ignorado."); }
+    catch (err) { aviso(err.message, "erro"); b.disabled = false; }
+  });
+  area.querySelectorAll("[data-desfazer]").forEach((b) => b.onclick = async () => {
+    b.disabled = true;
+    try { await rpc("desfazer_conciliacao", { p_lancamento: b.dataset.desfazer }); await recarregar("Voltou para \"A conciliar\". Se tinha dado baixa, o pagamento continua registrado."); }
+    catch (err) { aviso(err.message, "erro"); b.disabled = false; }
+  });
+}
+
+const TELAS = { inicio: ["Início", telaInicio], cobrancas: ["Cobranças", telaCobrancas], conciliacao: ["Conciliação", telaConciliacao], alunos: ["Alunos", telaAlunos], turmas: ["Turmas", telaTurmas], chamada: ["Chamada", telaChamada], horaaula: ["Hora aula", telaHoraAula], agenda: ["Agenda", telaAgenda] };
 let grupoAberto = false;
-const permitidas = () => usuario()?.papel === "admin" ? ["inicio", "cobrancas", "alunos", "turmas", "chamada", "horaaula", "agenda"] : ["chamada", "horaaula", "agenda"];
+const permitidas = () => usuario()?.papel === "admin" ? ["inicio", "cobrancas", "conciliacao", "alunos", "turmas", "chamada", "horaaula", "agenda"] : ["chamada", "horaaula", "agenda"];
 
 async function abrir() {
   const telas = permitidas();
