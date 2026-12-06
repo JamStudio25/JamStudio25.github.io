@@ -672,7 +672,7 @@ async function lerExtrato(arquivo) {
   }).filter((l) => l && l.data && Number.isFinite(l.valor_centavos) && l.valor_centavos !== 0);
 }
 
-let mesConc = null, verConciliados = false;
+let mesConc = null, verConciliados = false, vistaConc = "conciliar", catAberta = null;
 async function telaConciliacao() {
   if (!document.getElementById("css-conc")) document.head.insertAdjacentHTML("beforeend", `<style id="css-conc">
 .conc .entrada{color:var(--ok)}.conc .saida{color:var(--erro)}
@@ -688,6 +688,11 @@ async function telaConciliacao() {
 .conc .lote label{font-weight:700;font-size:14px;display:flex;align-items:center}
 .conc details summary{cursor:pointer;font-weight:700;padding:4px 0}
 .conc .passo{display:grid;grid-template-columns:28px 1fr;gap:8px;font-size:14px;margin:6px 0}
+.conc .abas{margin:4px 0 14px}
+.conc.vista-cat>:not(.cabeca):not(.numeros):not(.abas):not(#cc-catv):not(input){display:none}.conc:not(.vista-cat) #cc-catv{display:none}
+.conc .catl{display:grid;gap:6px}.conc .catr{display:grid;grid-template-columns:minmax(0,1fr) auto auto 18px;gap:12px;align-items:center;padding:12px 14px;border:1px solid var(--borda);border-radius:12px;background:var(--branco);cursor:pointer;font:inherit;text-align:left;color:inherit;width:100%}
+.conc .catr:hover{border-color:var(--azul)}.conc .catr.zero{opacity:.55}.conc .catr .nome{font-weight:700}.conc .catr .qtd{font-size:13px;color:var(--texto-suave)}
+.conc .catr.tot{cursor:default;background:var(--fundo);font-weight:800}.conc .nota{font-size:12px;color:var(--texto-suave);font-weight:400}
 .conc .passo b{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--amarelo);color:#111;font-size:13px}
 </style>`);
   const hoje = new Date();
@@ -768,10 +773,42 @@ async function telaConciliacao() {
   lanc.filter((l) => l.valor_centavos > 0 && l.situacao === "conciliado" && !ehInv(l)).forEach((l) => { const k = l.categoria ?? "Outros"; catsE[k] = (catsE[k] ?? 0) + l.valor_centavos; });
   const catOrdE = Object.entries(catsE).sort((a, b) => b[1] - a[1]);
   const maxCatE = Math.max(1, ...catOrdE.map((c) => c[1]));
+  // Aba Categorias: entradas e saídas do mês agrupadas, com o total de cada categoria
+  const chaveCat = (l) => l.situacao === "pendente" ? "__sem" : l.situacao === "ignorado" ? "__ign" : (l.categoria ?? "Outros");
+  const NOME_ESP = { __sem: "Sem categoria (a conciliar)", __ign: "Ignorados" };
+  const vistaCategorias = () => {
+    if (catAberta) {
+      const itens = lanc.filter((l) => (catAberta.tipo === "E" ? l.valor_centavos > 0 : l.valor_centavos < 0) && chaveCat(l) === catAberta.cat);
+      const tot = itens.reduce((s, l) => s + Math.abs(l.valor_centavos), 0);
+      return `<button class="limpar" id="cc-catvolta">← Todas as categorias</button>
+        <div class="cartao"><div class="cabeca" style="margin-bottom:8px"><div><div class="etapa-texto">${catAberta.tipo === "E" ? "Entrada" : "Saída"} · <span style="text-transform:capitalize">${nomeMes}</span></div>
+          <h2 style="margin:0">${esc(NOME_ESP[catAberta.cat] ?? catAberta.cat)}</h2></div><div class="val" style="font-size:22px;font-weight:800">${reais(tot)}</div></div>
+          <p class="sub">${itens.length} lançamento(s)${INV.includes(catAberta.cat) ? " · fica no saldo investido, não entra no resultado do mês" : ""}</p>
+          <div class="lista">${itens.map((l) => `<div class="item"><div><div class="prin">${esc(l.descricao)}</div><div class="sec">${dataBR(l.data)}${l.observacao && !/automátic|Conciliado/.test(l.observacao) ? " · " + esc(l.observacao) : ""}</div></div>
+            <div class="val">${sinal(l.valor_centavos)}</div>${l.situacao === "conciliado" && !l.pagamento_id ? `<button class="mini" data-mudacat="${esc(l.id)}">Mudar</button>` : ""}</div>`).join("") || '<div class="vazio">Nada nesta categoria neste mês.</div>'}</div></div>`;
+    }
+    const bloco = (tipo) => {
+      const doLado = lanc.filter((l) => tipo === "E" ? l.valor_centavos > 0 : l.valor_centavos < 0);
+      const soma = {}, qtd = {};
+      doLado.forEach((l) => { const k = chaveCat(l); soma[k] = (soma[k] ?? 0) + Math.abs(l.valor_centavos); qtd[k] = (qtd[k] ?? 0) + 1; });
+      const base = tipo === "E" ? CAT_ENTRADA : CAT_SAIDA;
+      const nomes = [...base, ...Object.keys(soma).filter((k) => !base.includes(k) && !k.startsWith("__"))];
+      const ordem = [...nomes.filter((n) => soma[n]).sort((a, b) => soma[b] - soma[a]), ...nomes.filter((n) => !soma[n]), ...["__sem", "__ign"].filter((k) => soma[k])];
+      const semInv = nomes.filter((n) => !INV.includes(n)).reduce((s, n) => s + (soma[n] ?? 0), 0);
+      return `<div class="cartao"><h2>${tipo === "E" ? "Entradas" : "Saídas"}</h2><div class="catl">
+        ${ordem.map((n) => `<button class="catr${soma[n] ? "" : " zero"}" data-abrecat='${esc(JSON.stringify({ tipo, cat: n }))}'>
+          <span class="nome">${esc(NOME_ESP[n] ?? n)}${INV.includes(n) ? ' <span class="nota">· não entra no resultado</span>' : ""}</span>
+          <span class="qtd">${qtd[n] ? `${qtd[n]} lanç.` : ""}</span><strong class="${tipo === "E" ? "entrada" : "saida"}">${reais(soma[n] ?? 0)}</strong><span>›</span></button>`).join("")}
+        <div class="catr tot"><span>Total ${tipo === "E" ? "de entradas" : "de saídas"} (sem investimento${soma.__sem ? " e sem os a conciliar" : ""})</span><span></span><strong>${reais(semInv)}</strong><span></span></div>
+      </div></div>`;
+    };
+    return bloco("E") + bloco("S") + `<p class="sub">Categorias em cinza ainda não tiveram lançamento neste mês. Se faltar alguma categoria, é só pedir que eu acrescento.</p>`;
+  };
   const nav = `<div class="acoes-item"><button class="mini" id="cc-ant" aria-label="Mês anterior">◀</button><button class="mini" id="cc-hoje">Este mês</button><button class="mini" id="cc-prox" aria-label="Próximo mês">▶</button><button class="mini amarelo" id="cc-imp">Importar extrato</button></div>`;
 
   area.innerHTML = `<div class="conc"><div class="cabeca"><div><div class="etapa-texto">Financeiro · conciliação bancária</div><h1 style="text-transform:capitalize">${nomeMes}</h1></div>${nav}</div>
     <input type="file" id="cc-arq" accept=".ofx,.csv,.txt" hidden>
+    <div class="filtros abas"><button data-vista="conciliar" class="${vistaConc === "conciliar" ? "ativo" : ""}">Conciliar${pend.length ? ` (${pend.length})` : ""}</button><button data-vista="categorias" class="${vistaConc === "categorias" ? "ativo" : ""}">Categorias</button></div>
     <div class="numeros">
       <div class="numero destaque"><div class="rot">Saldo da conta</div><div class="val">${sd.conta == null ? "—" : reais(sd.conta)}</div>
         <div class="rot">${sd.conta == null ? "Ainda não informado" : `Saldo de ${dataBR(sd.conta_data)} + lançamentos importados depois`}</div>
@@ -807,9 +844,21 @@ async function telaConciliacao() {
     ${catOrdE.length ? `<div class="cartao"><h2>De onde veio o dinheiro</h2><div class="cats">${catOrdE.map(([c, v]) => `<div class="cat"><span>${esc(c)}</span><div><div class="barra verde" style="width:${Math.max(3, v / maxCatE * 100)}%"></div></div><strong>${reais(v)}</strong></div>`).join("")}</div></div>` : ""}
     ${catOrd.length ? `<div class="cartao"><h2>Para onde foi o dinheiro</h2><div class="cats">${catOrd.map(([c, v]) => `<div class="cat"><span>${esc(c)}</span><div><div class="barra" style="width:${Math.max(3, v / maxCat * 100)}%"></div></div><strong>${reais(v)}</strong></div>`).join("")}</div></div>` : ""}
     ${feitos.length ? `<div class="cartao"><details ${verConciliados ? "open" : ""} id="cc-det"><summary>Já conciliados (${feitos.length})</summary>
-      <div class="lista" style="margin-top:10px">${feitos.map(linhaFeito).join("")}</div></details></div>` : ""}</div>`;
+      <div class="lista" style="margin-top:10px">${feitos.map(linhaFeito).join("")}</div></details></div>` : ""}
+    <div id="cc-catv">${vistaCategorias()}</div></div>`;
+  area.querySelector(".conc").classList.toggle("vista-cat", vistaConc === "categorias");
 
   const recarregar = async (msg) => { await telaConciliacao(); if (msg) aviso(msg); };
+  area.querySelectorAll("[data-vista]").forEach((b) => b.onclick = () => { vistaConc = b.dataset.vista; catAberta = null; telaConciliacao(); });
+  area.querySelectorAll("[data-abrecat]").forEach((b) => b.onclick = () => { catAberta = JSON.parse(b.dataset.abrecat); telaConciliacao(); window.scrollTo(0, 0); });
+  $("#cc-catvolta")?.addEventListener("click", () => { catAberta = null; telaConciliacao(); });
+  area.querySelectorAll("[data-mudacat]").forEach((b) => b.onclick = () => {
+    const l = lanc.find((x) => x.id === b.dataset.mudacat);
+    const lista = l.valor_centavos > 0 ? CAT_ENTRADA : CAT_SAIDA;
+    dialogo(`<h2>Mudar categoria</h2><p class="sub">${dataBR(l.data)} · ${esc(l.descricao)} · <strong>${reais(Math.abs(l.valor_centavos))}</strong></p>
+      <div class="campo"><label for="d-cat">Categoria</label><select id="d-cat" class="busca">${lista.map((c) => `<option${c === l.categoria ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></div>`,
+      async (f) => { await rpc("classificar_lancamento", { p_lancamento: l.id, p_situacao: "conciliado", p_categoria: f.querySelector("#d-cat").value }); await recarregar("Categoria alterada."); });
+  });
   $("#cc-ant").onclick = () => { mesConc = new Date(mesConc.getFullYear(), mesConc.getMonth() - 1, 1); telaConciliacao(); };
   $("#cc-prox").onclick = () => { mesConc = new Date(mesConc.getFullYear(), mesConc.getMonth() + 1, 1); telaConciliacao(); };
   $("#cc-hoje").onclick = () => { mesConc = null; telaConciliacao(); };
