@@ -606,7 +606,7 @@ async function telaHoraAula(profSel = null) {
 // CONCILIAÇÃO BANCÁRIA (admin)
 // ---------------------------------------------------------------------
 const CAT_SAIDA = ["Investimento", "Aluguel", "Professores", "Contas (luz, água, internet)", "Material e figurino", "Eventos e competições", "Marketing", "Impostos e taxas", "Manutenção", "Retirada dos sócios", "Transferência entre contas", "Outros"];
-const CAT_ENTRADA = ["Resgate de investimento", "Evento / ingressos", "Venda de produtos", "Patrocínio / apoio", "Aporte dos sócios", "Transferência entre contas", "Rendimento", "Outros"];
+const CAT_ENTRADA = ["Mensalidade", "Matrícula", "Resgate de investimento", "Evento / ingressos", "Venda de produtos", "Patrocínio / apoio", "Aporte dos sócios", "Transferência entre contas", "Rendimento", "Outros"];
 const semAcento = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
 
 // Lê o arquivo do banco (OFX ou CSV) e devolve [{data, descricao, valor_centavos, chave, documento}]
@@ -682,7 +682,7 @@ async function telaConciliacao() {
 .conc .sug .mini.forte{background:var(--ok-claro);border-color:var(--ok);color:#145C29}
 .conc .direita{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
 .conc .cats{display:grid;gap:6px}.conc .cat{display:grid;grid-template-columns:minmax(120px,200px) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px}
-.conc .cat .barra{height:12px;border-radius:6px;background:var(--erro);opacity:.75}
+.conc .cat .barra{height:12px;border-radius:6px;background:var(--erro);opacity:.75}.conc .cat .barra.verde{background:var(--ok)}
 .conc details summary{cursor:pointer;font-weight:700;padding:4px 0}
 .conc .passo{display:grid;grid-template-columns:28px 1fr;gap:8px;font-size:14px;margin:6px 0}
 .conc .passo b{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--amarelo);color:#111;font-size:13px}
@@ -743,7 +743,7 @@ async function telaConciliacao() {
   const linhaPend = (l) => {
     const sug = sugestoes(l);
     return `<div class="item lanc"><div>
-        <div class="prin">${esc(l.descricao)}</div>
+        <div class="prin">${esc(l.descricao)}${l.categoria ? ` <span class="chip amarelo">${esc(l.categoria)}</span>` : ""}</div>
         <div class="sec">${dataBR(l.data)}${l.arquivo ? " · " + esc(l.arquivo) : ""}</div>
         ${sug.length ? `<div class="sug">${sug.map((x) => `<button class="mini${x.forte ? " forte" : ""}" data-sug="${x.tipo}" data-l="${esc(l.id)}" data-alvo="${esc(x.id)}">✓ ${esc(x.txt)}</button>`).join("")}</div>` : ""}
       </div>
@@ -753,7 +753,7 @@ async function telaConciliacao() {
           <button class="mini" data-ign="${esc(l.id)}" title="Não precisa conciliar">Ignorar</button></div></div></div>`;
   };
   const linhaFeito = (l) => `<div class="item"><div>
-      <div class="prin">${esc(l.descricao)} ${l.situacao === "ignorado" ? '<span class="chip">Ignorado</span>' : l.pagamento_id ? '<span class="chip verde">Aluno</span>' : `<span class="chip amarelo">${esc(l.categoria)}</span>`}</div>
+      <div class="prin">${esc(l.descricao)} ${l.situacao === "ignorado" ? '<span class="chip">Ignorado</span>' : l.pagamento_id ? `<span class="chip verde">${esc(l.categoria ?? "Aluno")}</span>` : `<span class="chip amarelo">${esc(l.categoria)}</span>`}</div>
       <div class="sec">${dataBR(l.data)}${l.pagamentos ? " · " + esc(nomePag(l.pagamentos)) : ""}${l.observacao ? " · " + esc(l.observacao) : ""}</div></div>
       <div class="val">${sinal(l.valor_centavos)}</div><button class="mini" data-desfazer="${esc(l.id)}">Desfazer</button></div>`;
 
@@ -761,6 +761,10 @@ async function telaConciliacao() {
   lanc.filter((l) => l.valor_centavos < 0 && l.situacao === "conciliado" && !ehInv(l)).forEach((l) => cats[l.categoria] = (cats[l.categoria] ?? 0) - l.valor_centavos);
   const catOrd = Object.entries(cats).sort((a, b) => b[1] - a[1]);
   const maxCat = Math.max(1, ...catOrd.map((c) => c[1]));
+  const catsE = {};
+  lanc.filter((l) => l.valor_centavos > 0 && l.situacao === "conciliado" && !ehInv(l)).forEach((l) => { const k = l.categoria ?? "Outros"; catsE[k] = (catsE[k] ?? 0) + l.valor_centavos; });
+  const catOrdE = Object.entries(catsE).sort((a, b) => b[1] - a[1]);
+  const maxCatE = Math.max(1, ...catOrdE.map((c) => c[1]));
   const nav = `<div class="acoes-item"><button class="mini" id="cc-ant" aria-label="Mês anterior">◀</button><button class="mini" id="cc-hoje">Este mês</button><button class="mini" id="cc-prox" aria-label="Próximo mês">▶</button><button class="mini amarelo" id="cc-imp">Importar extrato</button></div>`;
 
   area.innerHTML = `<div class="conc"><div class="cabeca"><div><div class="etapa-texto">Financeiro · conciliação bancária</div><h1 style="text-transform:capitalize">${nomeMes}</h1></div>${nav}</div>
@@ -783,8 +787,9 @@ async function telaConciliacao() {
       <div class="passo"><b>1</b><span>No app ou internet banking da conta do JAM, abra o <strong>extrato do mês</strong> e exporte em <strong>OFX</strong> (às vezes aparece como "Money" ou "Quicken"). Se não tiver OFX, use <strong>CSV</strong>. PDF não funciona.</span></div>
       <div class="passo"><b>2</b><span>Toque em <strong>Importar extrato</strong> e escolha o arquivo. Pode importar o mesmo período de novo sem medo: o que já estava aqui não duplica.</span></div>
       <div class="passo"><b>3</b><span>O sistema liga sozinho cada PIX recebido ao pagamento do aluno quando o valor e a data batem. O que sobrar aparece aqui com sugestões: é só tocar na certa.</span></div>
-      <div class="passo"><b>4</b><span>Nas saídas, escolha a categoria (aluguel, professores, contas...). No fim, você vê para onde foi o dinheiro do mês.</span></div>
-      <div class="passo"><b>5</b><span>Dinheiro aplicado vai na categoria <strong>Investimento</strong>: não conta como gasto e soma no <strong>Saldo investido</strong>. Quando resgatar, use <strong>Resgate de investimento</strong>.</span></div></div>` : ""}
+      <div class="passo"><b>4</b><span>Entradas de R$ 60 viram <strong>Matrícula</strong> e entradas no valor de uma mensalidade viram <strong>Mensalidade</strong>. Se tiver cobrança em aberto com o mesmo valor, ela fica em "A conciliar" para você escolher o aluno e dar a baixa.</span></div>
+      <div class="passo"><b>5</b><span>Nas saídas, escolha a categoria (aluguel, professores, contas...). No fim, você vê para onde foi o dinheiro do mês.</span></div>
+      <div class="passo"><b>6</b><span>Dinheiro aplicado vai na categoria <strong>Investimento</strong>: não conta como gasto e soma no <strong>Saldo investido</strong>. Quando resgatar, use <strong>Resgate de investimento</strong>.</span></div></div>` : ""}
     ${pend.length ? `<div class="cartao"><h2>A conciliar (${pend.length})</h2><p class="sub">Toque na sugestão verde quando ela estiver certa. Se o PIX era de um aluno com cobrança em aberto, a baixa é feita na hora.</p>
       <div class="lista">${pend.map(linhaPend).join("")}</div></div>` : lanc.length ? `<div class="aviso ok">Tudo conciliado neste mês. 🎉</div>` : ""}
     ${semExtrato.length && lanc.length ? `<div class="cartao"><h2>Pagos no sistema, mas não achados no extrato (${semExtrato.length})</h2>
@@ -793,6 +798,7 @@ async function telaConciliacao() {
         <div class="sec">${esc((p.cobrancas?.descricao ?? "").replace(" — JAM Studio", ""))} · ${FORMA[p.forma]}${p.origem === "infinitepay" ? " (InfinitePay)" : ""} · ${dataBR(dataPag(p))}</div></div>
         <div class="val">${reais(p.valor_centavos)}</div></div>`).join("")}</div></div>` : ""}
     ${dinheiro ? `<p class="sub">Recebido em dinheiro no mês (não passa pelo banco): <strong>${reais(dinheiro)}</strong>.</p>` : ""}
+    ${catOrdE.length ? `<div class="cartao"><h2>De onde veio o dinheiro</h2><div class="cats">${catOrdE.map(([c, v]) => `<div class="cat"><span>${esc(c)}</span><div><div class="barra verde" style="width:${Math.max(3, v / maxCatE * 100)}%"></div></div><strong>${reais(v)}</strong></div>`).join("")}</div></div>` : ""}
     ${catOrd.length ? `<div class="cartao"><h2>Para onde foi o dinheiro</h2><div class="cats">${catOrd.map(([c, v]) => `<div class="cat"><span>${esc(c)}</span><div><div class="barra" style="width:${Math.max(3, v / maxCat * 100)}%"></div></div><strong>${reais(v)}</strong></div>`).join("")}</div></div>` : ""}
     ${feitos.length ? `<div class="cartao"><details ${verConciliados ? "open" : ""} id="cc-det"><summary>Já conciliados (${feitos.length})</summary>
       <div class="lista" style="margin-top:10px">${feitos.map(linhaFeito).join("")}</div></details></div>` : ""}</div>`;
@@ -818,7 +824,7 @@ async function telaConciliacao() {
       async () => {
         const r = await rpc("importar_extrato", { p_lancamentos: itens, p_arquivo: arq.name, p_saldo: itens.saldo ?? null });
         const [a, m] = datas[datas.length - 1].split("-"); mesConc = new Date(Number(a), Number(m) - 1, 1);
-        await recarregar(`${r.novos} lançamento(s) novo(s)${r.repetidos ? `, ${r.repetidos} já estavam aqui` : ""}. ${r.automaticos} conciliado(s) automaticamente.`);
+        await recarregar(`${r.novos} lançamento(s) novo(s)${r.repetidos ? `, ${r.repetidos} já estavam aqui` : ""}. ${r.automaticos} conciliado(s) ou classificado(s) automaticamente.`);
       });
   };
   area.querySelectorAll("[data-saldo]").forEach((b) => b.onclick = () => {
@@ -868,7 +874,7 @@ async function telaConciliacao() {
     const l = lanc.find((x) => x.id === b.dataset.cat);
     const lista = l.valor_centavos > 0 ? CAT_ENTRADA : CAT_SAIDA;
     dialogo(`<h2>${l.valor_centavos > 0 ? "Outra entrada" : "Categoria da saída"}</h2><p class="sub">${dataBR(l.data)} · ${esc(l.descricao)} · <strong>${reais(Math.abs(l.valor_centavos))}</strong></p>
-      <div class="campo"><label for="d-cat">Categoria</label><select id="d-cat" class="busca">${lista.map((c) => `<option>${esc(c)}</option>`).join("")}</select></div>
+      <div class="campo"><label for="d-cat">Categoria</label><select id="d-cat" class="busca">${lista.map((c) => `<option${c === l.categoria ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
       <div class="campo"><label for="d-obs">Observação (opcional)</label><input id="d-obs" type="text" placeholder="Ex.: aluguel de dezembro"></div>`,
       async (f) => { await rpc("classificar_lancamento", { p_lancamento: l.id, p_situacao: "conciliado", p_categoria: f.querySelector("#d-cat").value, p_obs: f.querySelector("#d-obs").value }); await recarregar("Salvo."); });
   });
