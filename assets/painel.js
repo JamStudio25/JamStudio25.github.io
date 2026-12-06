@@ -683,6 +683,9 @@ async function telaConciliacao() {
 .conc .direita{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
 .conc .cats{display:grid;gap:6px}.conc .cat{display:grid;grid-template-columns:minmax(120px,200px) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px}
 .conc .cat .barra{height:12px;border-radius:6px;background:var(--erro);opacity:.75}.conc .cat .barra.verde{background:var(--ok)}
+.conc .sel-l{width:20px;height:20px;margin:0 8px 0 0;vertical-align:-4px;accent-color:var(--azul)}
+.conc .lote{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 12px;padding:10px;border-radius:12px;background:var(--azul-claro);position:sticky;top:0;z-index:2}
+.conc .lote label{font-weight:700;font-size:14px;display:flex;align-items:center}
 .conc details summary{cursor:pointer;font-weight:700;padding:4px 0}
 .conc .passo{display:grid;grid-template-columns:28px 1fr;gap:8px;font-size:14px;margin:6px 0}
 .conc .passo b{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--amarelo);color:#111;font-size:13px}
@@ -743,7 +746,7 @@ async function telaConciliacao() {
   const linhaPend = (l) => {
     const sug = sugestoes(l);
     return `<div class="item lanc"><div>
-        <div class="prin">${esc(l.descricao)}${l.categoria ? ` <span class="chip amarelo">${esc(l.categoria)}</span>` : ""}</div>
+        <div class="prin"><input type="checkbox" class="sel-l" data-id="${esc(l.id)}" aria-label="Selecionar">${esc(l.descricao)}${l.categoria ? ` <span class="chip amarelo">${esc(l.categoria)}</span>` : ""}</div>
         <div class="sec">${dataBR(l.data)}${l.arquivo ? " · " + esc(l.arquivo) : ""}</div>
         ${sug.length ? `<div class="sug">${sug.map((x) => `<button class="mini${x.forte ? " forte" : ""}" data-sug="${x.tipo}" data-l="${esc(l.id)}" data-alvo="${esc(x.id)}">✓ ${esc(x.txt)}</button>`).join("")}</div>` : ""}
       </div>
@@ -790,7 +793,10 @@ async function telaConciliacao() {
       <div class="passo"><b>4</b><span>Entradas de R$ 60 viram <strong>Matrícula</strong> e entradas no valor de uma mensalidade viram <strong>Mensalidade</strong>. Se tiver cobrança em aberto com o mesmo valor, ela fica em "A conciliar" para você escolher o aluno e dar a baixa.</span></div>
       <div class="passo"><b>5</b><span>Nas saídas, escolha a categoria (aluguel, professores, contas...). No fim, você vê para onde foi o dinheiro do mês.</span></div>
       <div class="passo"><b>6</b><span>Dinheiro aplicado vai na categoria <strong>Investimento</strong>: não conta como gasto e soma no <strong>Saldo investido</strong>. Quando resgatar, use <strong>Resgate de investimento</strong>.</span></div></div>` : ""}
-    ${pend.length ? `<div class="cartao"><h2>A conciliar (${pend.length})</h2><p class="sub">Toque na sugestão verde quando ela estiver certa. Se o PIX era de um aluno com cobrança em aberto, a baixa é feita na hora.</p>
+    ${pend.length ? `<div class="cartao"><h2>A conciliar (${pend.length})</h2><p class="sub">Toque na sugestão verde quando ela estiver certa. Se o PIX era de um aluno com cobrança em aberto, a baixa é feita na hora. Para vários iguais, marque a caixinha de cada um e use os botões abaixo.</p>
+      <div class="lote"><label><input type="checkbox" class="sel-l" id="cc-todos">Todos</label><span id="cc-nsel" class="sec">Nenhum selecionado</span>
+        <button class="mini amarelo" id="cc-lote-cat" disabled>Categoria</button><button class="mini" id="cc-lote-ign" disabled>Ignorar</button>
+        <button class="mini" id="cc-auto" title="Mensalidade, matrícula e investimento pelo valor, nome e descrição">Classificar automático</button></div>
       <div class="lista">${pend.map(linhaPend).join("")}</div></div>` : lanc.length ? `<div class="aviso ok">Tudo conciliado neste mês. 🎉</div>` : ""}
     ${semExtrato.length && lanc.length ? `<div class="cartao"><h2>Pagos no sistema, mas não achados no extrato (${semExtrato.length})</h2>
       <p class="sub">Pagamentos registrados no mês que ainda não têm entrada no banco. Cartão costuma cair alguns dias (ou semanas) depois. Se passar muito tempo, vale conferir.</p>
@@ -877,6 +883,38 @@ async function telaConciliacao() {
       <div class="campo"><label for="d-cat">Categoria</label><select id="d-cat" class="busca">${lista.map((c) => `<option${c === l.categoria ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
       <div class="campo"><label for="d-obs">Observação (opcional)</label><input id="d-obs" type="text" placeholder="Ex.: aluguel de dezembro"></div>`,
       async (f) => { await rpc("classificar_lancamento", { p_lancamento: l.id, p_situacao: "conciliado", p_categoria: f.querySelector("#d-cat").value, p_obs: f.querySelector("#d-obs").value }); await recarregar("Salvo."); });
+  });
+  const marcados = () => [...area.querySelectorAll(".sel-l[data-id]:checked")].map((c) => lanc.find((x) => x.id === c.dataset.id));
+  const atualizaLote = () => {
+    const n = marcados().length;
+    if ($("#cc-nsel")) $("#cc-nsel").textContent = n ? `${n} selecionado(s)` : "Nenhum selecionado";
+    ["#cc-lote-cat", "#cc-lote-ign"].forEach((id) => { if ($(id)) $(id).disabled = !n; });
+  };
+  area.querySelectorAll(".sel-l[data-id]").forEach((c) => c.onchange = atualizaLote);
+  $("#cc-todos")?.addEventListener("change", (e) => { area.querySelectorAll(".sel-l[data-id]").forEach((c) => c.checked = e.target.checked); atualizaLote(); });
+  $("#cc-auto")?.addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    try { const n = await rpc("conciliar_automatico", {}); await recarregar(n ? `${n} lançamento(s) classificado(s) automaticamente.` : "Nada novo para classificar automaticamente."); }
+    catch (err) { aviso(err.message, "erro"); e.target.disabled = false; }
+  });
+  $("#cc-lote-ign")?.addEventListener("click", async (e) => {
+    const sel = marcados(); e.target.disabled = true;
+    try { await Promise.all(sel.map((l) => rpc("classificar_lancamento", { p_lancamento: l.id, p_situacao: "ignorado" }))); await recarregar(`${sel.length} lançamento(s) ignorado(s).`); }
+    catch (err) { aviso(err.message, "erro"); e.target.disabled = false; }
+  });
+  $("#cc-lote-cat")?.addEventListener("click", () => {
+    const sel = marcados();
+    const ent = sel.every((l) => l.valor_centavos > 0), sai = sel.every((l) => l.valor_centavos < 0);
+    if (!ent && !sai) { aviso("Selecione só entradas ou só saídas para dar a mesma categoria.", "erro"); return; }
+    const lista = ent ? CAT_ENTRADA : CAT_SAIDA, total = sel.reduce((s, l) => s + Math.abs(l.valor_centavos), 0);
+    dialogo(`<h2>Categoria para ${sel.length} lançamento(s)</h2><p class="sub">${ent ? "Entradas" : "Saídas"} somando <strong>${reais(total)}</strong></p>
+      <div class="campo"><label for="d-cat">Categoria</label><select id="d-cat" class="busca">${lista.map((c) => `<option>${esc(c)}</option>`).join("")}</select></div>
+      <div class="campo"><label for="d-obs">Observação (opcional)</label><input id="d-obs" type="text" placeholder="Ex.: rifa do espetáculo"></div>`,
+      async (f) => {
+        const cat = f.querySelector("#d-cat").value, obs = f.querySelector("#d-obs").value;
+        await Promise.all(sel.map((l) => rpc("classificar_lancamento", { p_lancamento: l.id, p_situacao: "conciliado", p_categoria: cat, p_obs: obs })));
+        await recarregar(`${sel.length} lançamento(s) em ${cat}.`);
+      });
   });
   area.querySelectorAll("[data-ign]").forEach((b) => b.onclick = async () => {
     b.disabled = true;
