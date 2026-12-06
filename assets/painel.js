@@ -605,8 +605,8 @@ async function telaHoraAula(profSel = null) {
 // ---------------------------------------------------------------------
 // CONCILIAÇÃO BANCÁRIA (admin)
 // ---------------------------------------------------------------------
-const CAT_SAIDA = ["Aluguel", "Professores", "Contas (luz, água, internet)", "Material e figurino", "Eventos e competições", "Marketing", "Impostos e taxas", "Manutenção", "Retirada dos sócios", "Transferência entre contas", "Outros"];
-const CAT_ENTRADA = ["Evento / ingressos", "Venda de produtos", "Patrocínio / apoio", "Aporte dos sócios", "Transferência entre contas", "Rendimento", "Outros"];
+const CAT_SAIDA = ["Investimento", "Aluguel", "Professores", "Contas (luz, água, internet)", "Material e figurino", "Eventos e competições", "Marketing", "Impostos e taxas", "Manutenção", "Retirada dos sócios", "Transferência entre contas", "Outros"];
+const CAT_ENTRADA = ["Resgate de investimento", "Evento / ingressos", "Venda de produtos", "Patrocínio / apoio", "Aporte dos sócios", "Transferência entre contas", "Rendimento", "Outros"];
 const semAcento = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
 
 // Lê o arquivo do banco (OFX ou CSV) e devolve [{data, descricao, valor_centavos, chave, documento}]
@@ -636,13 +636,16 @@ async function lerExtrato(arquivo) {
   if (/<OFX>/i.test(txt) || /<STMTTRN>/i.test(txt)) {
     const blocos = txt.match(/<STMTTRN>[\s\S]*?(?=<\/STMTTRN>|<STMTTRN>|<\/BANKTRANLIST>)/gi) ?? [];
     const campo = (b, t) => (b.match(new RegExp(`<${t}>([^<\\r\\n]*)`, "i"))?.[1] ?? "").trim();
-    return blocos.map((b) => {
+    const lista = blocos.map((b) => {
       const l = { data: data(campo(b, "DTPOSTED")), valor_centavos: num(campo(b, "TRNAMT")),
         descricao: [campo(b, "NAME"), campo(b, "MEMO")].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(" · "),
         documento: campo(b, "FITID") || campo(b, "CHECKNUM") };
       l.chave = l.documento ? `ofx:${l.documento}|${l.data}|${l.valor_centavos}` : chaveCsv(l);
       return l;
     }).filter((l) => l.data && Number.isFinite(l.valor_centavos) && l.valor_centavos !== 0);
+    const bal = txt.match(/<LEDGERBAL>[\s\S]*?(?=<\/LEDGERBAL>|<AVAILBAL>|<\/STMTRS>|$)/i)?.[0];
+    if (bal) { const sd = { data: data(campo(bal, "DTASOF")), valor_centavos: num(campo(bal, "BALAMT")) }; if (sd.data && Number.isFinite(sd.valor_centavos)) lista.saldo = sd; }
+    return lista;
   }
 
   const linhas = txt.split(/\r?\n/).filter((l) => l.trim());
@@ -691,12 +694,15 @@ async function telaConciliacao() {
   const jan0 = iso(new Date(mesConc.getFullYear(), mesConc.getMonth() - 1, 1)), jan1 = iso(new Date(mesConc.getFullYear(), mesConc.getMonth() + 2, 0));
   const nomeMes = mesConc.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
   const selPag = "id,valor_centavos,forma,origem,pago_em,cobrancas(descricao,alunos(nome))";
-  const [lanc, pagsJanela, abertas, ligados] = await Promise.all([
+  const [lanc, pagsJanela, abertas, ligados, sd] = await Promise.all([
     ler("extrato_lancamentos", `select=*,pagamentos(${selPag})&data=gte.${ini}&data=lte.${fim}&order=data,valor_centavos.desc`),
     ler("pagamentos", `select=${selPag}&pago_em=gte.${jan0}T00:00:00-03:00&pago_em=lte.${jan1}T23:59:59-03:00&order=pago_em`),
     ler("vw_cobrancas", "situacao=in.(aberta,vencida)&order=vencimento"),
     ler("extrato_lancamentos", `select=pagamento_id&pagamento_id=not.is.null&data=gte.${jan0}&data=lte.${jan1}`),
+    rpc("saldos", { p_ate: fim }),
   ]);
+  const INV = ["Investimento", "Resgate de investimento"];
+  const ehInv = (l) => l.situacao === "conciliado" && INV.includes(l.categoria);
   const usados = new Set(ligados.map((l) => l.pagamento_id));
   const livres = pagsJanela.filter((p) => !usados.has(p.id));
   const dataPag = (p) => new Date(p.pago_em).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
@@ -707,8 +713,8 @@ async function telaConciliacao() {
 
   const pend = lanc.filter((l) => l.situacao === "pendente");
   const feitos = lanc.filter((l) => l.situacao !== "pendente");
-  const ent = lanc.filter((l) => l.valor_centavos > 0).reduce((s, l) => s + l.valor_centavos, 0);
-  const sai = lanc.filter((l) => l.valor_centavos < 0).reduce((s, l) => s - l.valor_centavos, 0);
+  const ent = lanc.filter((l) => l.valor_centavos > 0 && !ehInv(l)).reduce((s, l) => s + l.valor_centavos, 0);
+  const sai = lanc.filter((l) => l.valor_centavos < 0 && !ehInv(l)).reduce((s, l) => s - l.valor_centavos, 0);
   const pagsMes = pagsJanela.filter((p) => dataPag(p) >= ini && dataPag(p) <= fim);
   const dinheiro = pagsMes.filter((p) => p.forma === "dinheiro").reduce((s, p) => s + p.valor_centavos, 0);
   const semExtrato = pagsMes.filter((p) => p.forma !== "dinheiro" && !usados.has(p.id));
@@ -752,7 +758,7 @@ async function telaConciliacao() {
       <div class="val">${sinal(l.valor_centavos)}</div><button class="mini" data-desfazer="${esc(l.id)}">Desfazer</button></div>`;
 
   const cats = {};
-  lanc.filter((l) => l.valor_centavos < 0 && l.situacao === "conciliado").forEach((l) => cats[l.categoria] = (cats[l.categoria] ?? 0) - l.valor_centavos);
+  lanc.filter((l) => l.valor_centavos < 0 && l.situacao === "conciliado" && !ehInv(l)).forEach((l) => cats[l.categoria] = (cats[l.categoria] ?? 0) - l.valor_centavos);
   const catOrd = Object.entries(cats).sort((a, b) => b[1] - a[1]);
   const maxCat = Math.max(1, ...catOrd.map((c) => c[1]));
   const nav = `<div class="acoes-item"><button class="mini" id="cc-ant" aria-label="Mês anterior">◀</button><button class="mini" id="cc-hoje">Este mês</button><button class="mini" id="cc-prox" aria-label="Próximo mês">▶</button><button class="mini amarelo" id="cc-imp">Importar extrato</button></div>`;
@@ -760,15 +766,25 @@ async function telaConciliacao() {
   area.innerHTML = `<div class="conc"><div class="cabeca"><div><div class="etapa-texto">Financeiro · conciliação bancária</div><h1 style="text-transform:capitalize">${nomeMes}</h1></div>${nav}</div>
     <input type="file" id="cc-arq" accept=".ofx,.csv,.txt" hidden>
     <div class="numeros">
+      <div class="numero destaque"><div class="rot">Saldo da conta</div><div class="val">${sd.conta == null ? "—" : reais(sd.conta)}</div>
+        <div class="rot">${sd.conta == null ? "Ainda não informado" : `Saldo de ${dataBR(sd.conta_data)} + lançamentos importados depois`}</div>
+        <button class="mini" data-saldo="conta" style="margin-top:8px">${sd.conta == null ? "Informar saldo" : "Atualizar"}</button></div>
+      <div class="numero"><div class="rot">Saldo investido</div><div class="val">${reais(sd.investido ?? 0)}</div>
+        <div class="rot">${sd.investido_mes ? `${sd.investido_mes > 0 ? "Aplicado" : "Resgatado"} neste mês: ${reais(Math.abs(sd.investido_mes))}` : sd.investido_data ? `Informado em ${dataBR(sd.investido_data)}` : "Soma do que foi para \"Investimento\""}</div>
+        <button class="mini" data-saldo="investido" style="margin-top:8px">Atualizar</button></div>
+      <div class="numero"><div class="rot">Total (conta + investido)</div><div class="val">${sd.conta == null ? "—" : reais(Number(sd.conta) + Number(sd.investido ?? 0))}</div></div>
+    </div>
+    <div class="numeros">
       <div class="numero"><div class="rot">Entradas no banco</div><div class="val">${reais(ent)}</div></div>
       <div class="numero"><div class="rot">Saídas no banco</div><div class="val">${reais(sai)}</div></div>
-      <div class="numero destaque"><div class="rot">Resultado do mês</div><div class="val">${ent - sai < 0 ? "− " : ""}${reais(Math.abs(ent - sai))}</div></div>
+      <div class="numero"><div class="rot">Resultado do mês</div><div class="val">${ent - sai < 0 ? "− " : ""}${reais(Math.abs(ent - sai))}</div></div>
       <div class="numero ${pend.length ? "alerta" : ""}"><div class="rot">A conciliar</div><div class="val">${pend.length}</div></div></div>
     ${!lanc.length ? `<div class="cartao"><h2>Como funciona</h2>
       <div class="passo"><b>1</b><span>No app ou internet banking da conta do JAM, abra o <strong>extrato do mês</strong> e exporte em <strong>OFX</strong> (às vezes aparece como "Money" ou "Quicken"). Se não tiver OFX, use <strong>CSV</strong>. PDF não funciona.</span></div>
       <div class="passo"><b>2</b><span>Toque em <strong>Importar extrato</strong> e escolha o arquivo. Pode importar o mesmo período de novo sem medo: o que já estava aqui não duplica.</span></div>
       <div class="passo"><b>3</b><span>O sistema liga sozinho cada PIX recebido ao pagamento do aluno quando o valor e a data batem. O que sobrar aparece aqui com sugestões: é só tocar na certa.</span></div>
-      <div class="passo"><b>4</b><span>Nas saídas, escolha a categoria (aluguel, professores, contas...). No fim, você vê para onde foi o dinheiro do mês.</span></div></div>` : ""}
+      <div class="passo"><b>4</b><span>Nas saídas, escolha a categoria (aluguel, professores, contas...). No fim, você vê para onde foi o dinheiro do mês.</span></div>
+      <div class="passo"><b>5</b><span>Dinheiro aplicado vai na categoria <strong>Investimento</strong>: não conta como gasto e soma no <strong>Saldo investido</strong>. Quando resgatar, use <strong>Resgate de investimento</strong>.</span></div></div>` : ""}
     ${pend.length ? `<div class="cartao"><h2>A conciliar (${pend.length})</h2><p class="sub">Toque na sugestão verde quando ela estiver certa. Se o PIX era de um aluno com cobrança em aberto, a baixa é feita na hora.</p>
       <div class="lista">${pend.map(linhaPend).join("")}</div></div>` : lanc.length ? `<div class="aviso ok">Tudo conciliado neste mês. 🎉</div>` : ""}
     ${semExtrato.length && lanc.length ? `<div class="cartao"><h2>Pagos no sistema, mas não achados no extrato (${semExtrato.length})</h2>
@@ -797,13 +813,29 @@ async function telaConciliacao() {
     const e1 = itens.filter((i) => i.valor_centavos > 0).reduce((s, i) => s + i.valor_centavos, 0), s1 = itens.filter((i) => i.valor_centavos < 0).reduce((s, i) => s - i.valor_centavos, 0);
     dialogo(`<h2>Importar extrato</h2><p class="sub">${esc(arq.name)}</p>
       <p><strong>${itens.length}</strong> lançamentos de ${dataBR(datas[0])} a ${dataBR(datas[datas.length - 1])}.<br>Entradas: <strong>${reais(e1)}</strong> · Saídas: <strong>${reais(s1)}</strong></p>
+      ${itens.saldo ? `<p>Saldo da conta no arquivo: <strong>${reais(itens.saldo.valor_centavos)}</strong> em ${dataBR(itens.saldo.data)}. Ele atualiza o "Saldo da conta".</p>` : ""}
       <p class="sub">O que já foi importado antes não duplica.</p>`,
       async () => {
-        const r = await rpc("importar_extrato", { p_lancamentos: itens, p_arquivo: arq.name });
+        const r = await rpc("importar_extrato", { p_lancamentos: itens, p_arquivo: arq.name, p_saldo: itens.saldo ?? null });
         const [a, m] = datas[datas.length - 1].split("-"); mesConc = new Date(Number(a), Number(m) - 1, 1);
         await recarregar(`${r.novos} lançamento(s) novo(s)${r.repetidos ? `, ${r.repetidos} já estavam aqui` : ""}. ${r.automaticos} conciliado(s) automaticamente.`);
       });
   };
+  area.querySelectorAll("[data-saldo]").forEach((b) => b.onclick = () => {
+    const tipo = b.dataset.saldo, atual = tipo === "conta" ? sd.conta : sd.investido;
+    dialogo(`<h2>${tipo === "conta" ? "Saldo da conta" : "Saldo investido"}</h2>
+      <p class="sub">${tipo === "conta" ? "Olhe no app do banco quanto tinha na conta no fim do dia escolhido. Os lançamentos importados depois dessa data são somados automaticamente." : "Informe quanto está aplicado hoje (com os rendimentos). Depois disso, o que for marcado como Investimento ou Resgate é somado ou descontado automaticamente."}</p>
+      <div class="campo"><label for="d-data">Data do saldo</label><input id="d-data" type="date" value="${hojeISO()}"></div>
+      <div class="campo"><label for="d-valor">Valor (R$)</label><input id="d-valor" type="text" inputmode="decimal" value="${atual != null ? (Number(atual) / 100).toFixed(2).replace(".", ",") : ""}"></div>`,
+      async (f) => {
+        const txt = f.querySelector("#d-valor").value.trim(), dt = f.querySelector("#d-data").value;
+        const centavos = Math.round(Number(txt.replace(/\s|R\$/g, "").replace(/\./g, "").replace(",", ".")) * 100);
+        if (!txt || !Number.isFinite(centavos)) throw new Error("Informe um valor válido.");
+        if (!dt) throw new Error("Informe a data.");
+        await rpc("informar_saldo", { p_tipo: tipo, p_data: dt, p_valor: centavos });
+        await recarregar("Saldo atualizado.");
+      });
+  });
   area.querySelectorAll("[data-sug]").forEach((b) => b.onclick = async () => {
     b.disabled = true;
     try {
