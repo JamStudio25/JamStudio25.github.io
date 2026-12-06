@@ -784,7 +784,9 @@ async function telaConciliacao() {
         <div class="cartao"><div class="cabeca" style="margin-bottom:8px"><div><div class="etapa-texto">${catAberta.tipo === "E" ? "Entrada" : "Saída"} · <span style="text-transform:capitalize">${nomeMes}</span></div>
           <h2 style="margin:0">${esc(NOME_ESP[catAberta.cat] ?? catAberta.cat)}</h2></div><div class="val" style="font-size:22px;font-weight:800">${reais(tot)}</div></div>
           <p class="sub">${itens.length} lançamento(s)${INV.includes(catAberta.cat) ? " · fica no saldo investido, não entra no resultado do mês" : ""}</p>
-          <div class="lista">${itens.map((l) => `<div class="item"><div><div class="prin">${esc(l.descricao)}</div><div class="sec">${dataBR(l.data)}${l.observacao && !/automátic|Conciliado/.test(l.observacao) ? " · " + esc(l.observacao) : ""}</div></div>
+          ${itens.some((l) => !l.pagamento_id) ? `<div class="lote"><label><input type="checkbox" class="sel-l" id="cc-todos2">Todos</label><span id="cc-nsel2" class="sec">Marque os que quer mudar</span>
+            <button class="mini amarelo" id="cc-mudalote" disabled>Mudar categoria</button></div>` : ""}
+          <div class="lista">${itens.map((l) => `<div class="item"><div><div class="prin">${!l.pagamento_id ? `<input type="checkbox" class="sel-l sel-c" data-id="${esc(l.id)}" aria-label="Selecionar">` : ""}${esc(l.descricao)}</div><div class="sec">${dataBR(l.data)}${l.observacao && !/automátic|Conciliado/.test(l.observacao) ? " · " + esc(l.observacao) : ""}</div></div>
             <div class="val">${sinal(l.valor_centavos)}</div>${l.situacao === "conciliado" && !l.pagamento_id ? `<button class="mini" data-mudacat="${esc(l.id)}">Mudar</button>` : ""}</div>`).join("") || '<div class="vazio">Nada nesta categoria neste mês.</div>'}</div></div>`;
     }
     const bloco = (tipo) => {
@@ -933,14 +935,32 @@ async function telaConciliacao() {
       <div class="campo"><label for="d-obs">Observação (opcional)</label><input id="d-obs" type="text" placeholder="Ex.: aluguel de dezembro"></div>`,
       async (f) => { await rpc("classificar_lancamento", { p_lancamento: l.id, p_situacao: "conciliado", p_categoria: f.querySelector("#d-cat").value, p_obs: f.querySelector("#d-obs").value }); await recarregar("Salvo."); });
   });
-  const marcados = () => [...area.querySelectorAll(".sel-l[data-id]:checked")].map((c) => lanc.find((x) => x.id === c.dataset.id));
+  const marcados = () => [...area.querySelectorAll(".sel-l[data-id]:not(.sel-c):checked")].map((c) => lanc.find((x) => x.id === c.dataset.id));
+  const marcadosC = () => [...area.querySelectorAll(".sel-c:checked")].map((c) => lanc.find((x) => x.id === c.dataset.id));
+  const atualizaC = () => { const n = marcadosC().length; if ($("#cc-nsel2")) $("#cc-nsel2").textContent = n ? `${n} selecionado(s)` : "Marque os que quer mudar"; if ($("#cc-mudalote")) $("#cc-mudalote").disabled = !n; };
+  area.querySelectorAll(".sel-c").forEach((c) => c.onchange = atualizaC);
+  $("#cc-todos2")?.addEventListener("change", (e) => { area.querySelectorAll(".sel-c").forEach((c) => c.checked = e.target.checked); atualizaC(); });
+  const dialogoLote = (sel, titulo) => {
+    const ent = sel.every((l) => l.valor_centavos > 0), sai = sel.every((l) => l.valor_centavos < 0);
+    if (!ent && !sai) { aviso("Selecione só entradas ou só saídas para dar a mesma categoria.", "erro"); return; }
+    const lista = ent ? CAT_ENTRADA : CAT_SAIDA, total = sel.reduce((s, l) => s + Math.abs(l.valor_centavos), 0);
+    dialogo(`<h2>${titulo} (${sel.length})</h2><p class="sub">${ent ? "Entradas" : "Saídas"} somando <strong>${reais(total)}</strong>. Todos vão para a categoria escolhida.</p>
+      <div class="campo"><label for="d-cat">Categoria</label><select id="d-cat" class="busca">${lista.map((c) => `<option>${esc(c)}</option>`).join("")}</select></div>
+      <div class="campo"><label for="d-obs">Observação (opcional)</label><input id="d-obs" type="text" placeholder="Ex.: rifa do espetáculo"></div>`,
+      async (f) => {
+        const cat = f.querySelector("#d-cat").value;
+        const n = await rpc("classificar_lancamentos", { p_ids: sel.map((l) => l.id), p_situacao: "conciliado", p_categoria: cat, p_obs: f.querySelector("#d-obs").value });
+        await recarregar(`${n} lançamento(s) em ${cat}.`);
+      });
+  };
+  $("#cc-mudalote")?.addEventListener("click", () => dialogoLote(marcadosC(), "Mudar categoria"));
   const atualizaLote = () => {
     const n = marcados().length;
     if ($("#cc-nsel")) $("#cc-nsel").textContent = n ? `${n} selecionado(s)` : "Nenhum selecionado";
     ["#cc-lote-cat", "#cc-lote-ign"].forEach((id) => { if ($(id)) $(id).disabled = !n; });
   };
-  area.querySelectorAll(".sel-l[data-id]").forEach((c) => c.onchange = atualizaLote);
-  $("#cc-todos")?.addEventListener("change", (e) => { area.querySelectorAll(".sel-l[data-id]").forEach((c) => c.checked = e.target.checked); atualizaLote(); });
+  area.querySelectorAll(".sel-l[data-id]:not(.sel-c)").forEach((c) => c.onchange = atualizaLote);
+  $("#cc-todos")?.addEventListener("change", (e) => { area.querySelectorAll(".sel-l[data-id]:not(.sel-c)").forEach((c) => c.checked = e.target.checked); atualizaLote(); });
   $("#cc-auto")?.addEventListener("click", async (e) => {
     e.target.disabled = true;
     try { const n = await rpc("conciliar_automatico", {}); await recarregar(n ? `${n} lançamento(s) classificado(s) automaticamente.` : "Nada novo para classificar automaticamente."); }
@@ -948,23 +968,10 @@ async function telaConciliacao() {
   });
   $("#cc-lote-ign")?.addEventListener("click", async (e) => {
     const sel = marcados(); e.target.disabled = true;
-    try { await Promise.all(sel.map((l) => rpc("classificar_lancamento", { p_lancamento: l.id, p_situacao: "ignorado" }))); await recarregar(`${sel.length} lançamento(s) ignorado(s).`); }
+    try { const n = await rpc("classificar_lancamentos", { p_ids: sel.map((l) => l.id), p_situacao: "ignorado" }); await recarregar(`${n} lançamento(s) ignorado(s).`); }
     catch (err) { aviso(err.message, "erro"); e.target.disabled = false; }
   });
-  $("#cc-lote-cat")?.addEventListener("click", () => {
-    const sel = marcados();
-    const ent = sel.every((l) => l.valor_centavos > 0), sai = sel.every((l) => l.valor_centavos < 0);
-    if (!ent && !sai) { aviso("Selecione só entradas ou só saídas para dar a mesma categoria.", "erro"); return; }
-    const lista = ent ? CAT_ENTRADA : CAT_SAIDA, total = sel.reduce((s, l) => s + Math.abs(l.valor_centavos), 0);
-    dialogo(`<h2>Categoria para ${sel.length} lançamento(s)</h2><p class="sub">${ent ? "Entradas" : "Saídas"} somando <strong>${reais(total)}</strong></p>
-      <div class="campo"><label for="d-cat">Categoria</label><select id="d-cat" class="busca">${lista.map((c) => `<option>${esc(c)}</option>`).join("")}</select></div>
-      <div class="campo"><label for="d-obs">Observação (opcional)</label><input id="d-obs" type="text" placeholder="Ex.: rifa do espetáculo"></div>`,
-      async (f) => {
-        const cat = f.querySelector("#d-cat").value, obs = f.querySelector("#d-obs").value;
-        await Promise.all(sel.map((l) => rpc("classificar_lancamento", { p_lancamento: l.id, p_situacao: "conciliado", p_categoria: cat, p_obs: obs })));
-        await recarregar(`${sel.length} lançamento(s) em ${cat}.`);
-      });
-  });
+  $("#cc-lote-cat")?.addEventListener("click", () => dialogoLote(marcados(), "Categoria para os selecionados"));
   area.querySelectorAll("[data-ign]").forEach((b) => b.onclick = async () => {
     b.disabled = true;
     try { await rpc("classificar_lancamento", { p_lancamento: b.dataset.ign, p_situacao: "ignorado" }); await recarregar("Lançamento ignorado."); }
