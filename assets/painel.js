@@ -59,6 +59,7 @@ function dialogo(html, aoConfirmar) {
 const aviso = (texto, tipo = "ok") => {
   const a = document.createElement("div"); a.className = `aviso ${tipo}`; a.textContent = texto;
   area.prepend(a); setTimeout(() => a.remove(), 5000);
+  if (tipo === "erro") a.scrollIntoView({ behavior: "smooth", block: "center" });
 };
 
 async function telaInicio() {
@@ -941,16 +942,21 @@ async function telaConciliacao() {
   area.querySelectorAll(".sel-c").forEach((c) => c.onchange = atualizaC);
   $("#cc-todos2")?.addEventListener("change", (e) => { area.querySelectorAll(".sel-c").forEach((c) => c.checked = e.target.checked); atualizaC(); });
   const dialogoLote = (sel, titulo) => {
-    const ent = sel.every((l) => l.valor_centavos > 0), sai = sel.every((l) => l.valor_centavos < 0);
-    if (!ent && !sai) { aviso("Selecione só entradas ou só saídas para dar a mesma categoria.", "erro"); return; }
-    const lista = ent ? CAT_ENTRADA : CAT_SAIDA, total = sel.reduce((s, l) => s + Math.abs(l.valor_centavos), 0);
-    dialogo(`<h2>${titulo} (${sel.length})</h2><p class="sub">${ent ? "Entradas" : "Saídas"} somando <strong>${reais(total)}</strong>. Todos vão para a categoria escolhida.</p>
-      <div class="campo"><label for="d-cat">Categoria</label><select id="d-cat" class="busca">${lista.map((c) => `<option>${esc(c)}</option>`).join("")}</select></div>
+    if (!sel.length) return;
+    const ents = sel.filter((l) => l.valor_centavos > 0), sais = sel.filter((l) => l.valor_centavos < 0);
+    const soma = (arr) => reais(arr.reduce((s, l) => s + Math.abs(l.valor_centavos), 0));
+    const campo = (id, rot, lista, arr) => `<div class="campo"><label for="${id}">${rot}: ${arr.length} lançamento(s), ${soma(arr)}</label>
+      <select id="${id}" class="busca">${arr.length && (ents.length && sais.length) ? '<option value="">— não mudar —</option>' : ""}${lista.map((c) => `<option>${esc(c)}</option>`).join("")}</select></div>`;
+    dialogo(`<h2>${titulo} (${sel.length})</h2><p class="sub">Todos os marcados vão para a categoria escolhida.${ents.length && sais.length ? " Você marcou entradas e saídas: escolha uma categoria para cada lado." : ""}</p>
+      ${ents.length ? campo("d-cat-e", "Entradas", CAT_ENTRADA, ents) : ""}${sais.length ? campo("d-cat-s", "Saídas", CAT_SAIDA, sais) : ""}
       <div class="campo"><label for="d-obs">Observação (opcional)</label><input id="d-obs" type="text" placeholder="Ex.: rifa do espetáculo"></div>`,
       async (f) => {
-        const cat = f.querySelector("#d-cat").value;
-        const n = await rpc("classificar_lancamentos", { p_ids: sel.map((l) => l.id), p_situacao: "conciliado", p_categoria: cat, p_obs: f.querySelector("#d-obs").value });
-        await recarregar(`${n} lançamento(s) em ${cat}.`);
+        const ce = f.querySelector("#d-cat-e")?.value, cs = f.querySelector("#d-cat-s")?.value, obs = f.querySelector("#d-obs").value;
+        if (!ce && !cs) throw new Error("Escolha pelo menos uma categoria.");
+        let n = 0;
+        if (ce) n += await rpc("classificar_lancamentos", { p_ids: ents.map((l) => l.id), p_situacao: "conciliado", p_categoria: ce, p_obs: obs });
+        if (cs) n += await rpc("classificar_lancamentos", { p_ids: sais.map((l) => l.id), p_situacao: "conciliado", p_categoria: cs, p_obs: obs });
+        await recarregar(`${n} lançamento(s) classificado(s): ${[ce, cs].filter(Boolean).join(" e ")}.`);
       });
   };
   $("#cc-mudalote")?.addEventListener("click", () => dialogoLote(marcadosC(), "Mudar categoria"));
