@@ -509,7 +509,7 @@ async function turmaAlunos(id) {
 
 async function telaTurmas() {
   const [turmas, canceladas, reposicoes, profs] = await Promise.all([
-    ler("turmas", "select=id,nome,capacidade,ativa,publica,turma_professores(professores(nome)),matriculas(situacao)&order=nome"),
+    ler("turmas", "select=id,nome,capacidade,ativa,publica,modalidades(nome),turma_professores(professores(nome)),matriculas(situacao)&order=nome"),
     ler("aulas", "select=id,data,hora_inicio,hora_fim,motivo_cancelamento,turmas(nome)&situacao=eq.cancelada&order=data.desc&limit=30"),
     ler("aulas", "select=reposicao_de&tipo=eq.reposicao"),
     ler("professores", "select=id,nome,email,perfil_id&ativo=eq.true&order=nome"),
@@ -522,7 +522,7 @@ async function telaTurmas() {
       <div class="prin">${esc(a.turmas?.nome)} · ${dataBR(a.data)}</div><div class="sec">${esc(a.motivo_cancelamento ?? "")}</div></div>
       <button class="mini amarelo" data-repor="${esc(a.id)}" data-h1="${a.hora_inicio.slice(0, 5)}" data-h2="${a.hora_fim.slice(0, 5)}">Marcar reposição</button></div>`).join("")}</div></div>` : ""}
     <div class="lista">${turmas.map((t) => { const n = (t.matriculas ?? []).filter((m) => ["ativa", "pendente", "trancada"].includes(m.situacao)).length;
-      return `<div class="item"><div><div class="prin"><a href="#" data-turma="${esc(t.id)}" style="color:inherit">${esc(t.nome)}</a> ${t.publica === false ? '<span class="chip amarelo">Só equipe · seletiva</span>' : ""} ${n >= t.capacidade ? '<span class="chip vermelho">Lotada</span>' : ""}</div>
+      return `<div class="item"><div><div class="prin"><a href="#" data-turma="${esc(t.id)}" style="color:inherit">${esc(t.nome)}</a> ${t.modalidades?.nome === "Competitiva" ? '<span class="chip amarelo">🏆 Competitiva</span>' : ""} ${t.publica === false ? '<span class="chip amarelo">Só equipe · seletiva</span>' : ""} ${n >= t.capacidade ? '<span class="chip vermelho">Lotada</span>' : ""}</div>
       <div class="sec">${esc((t.turma_professores ?? []).map((x) => x.professores?.nome).join(", ") || "sem professor")}</div></div>
       <div class="val">${n}/${t.capacidade ?? "∞"} <span class="sec">alunos</span></div></div>`; }).join("")}</div>
     <div class="cartao" style="margin-top:16px"><h2>Equipe e acessos</h2><p class="sub">Quem recebe convite cria a própria senha pelo e-mail.</p>
@@ -533,6 +533,7 @@ async function telaTurmas() {
   $("#b-nova-turma").onclick = async () => {
     const mods = await ler("modalidades", "ativa=eq.true&order=nome");
     dialogo(`<h2>Nova turma</h2>
+      <label class="aceite"><input type="checkbox" id="t-comp"><span><strong>🏆 Turma competitiva</strong> (como CIA JAM e K-JAM): sem modalidade específica, entrada por seletiva e fora da mensalidade.</span></label>
       <div class="campo"><label for="t-nome">Nome da turma</label><input id="t-nome" type="text" placeholder="Ex.: Afro Style Adulto"></div>
       <div class="dupla"><div class="campo"><label for="t-mod">Modalidade</label><input id="t-mod" type="text" list="t-mods" placeholder="Escolha ou escreva">
         <datalist id="t-mods">${mods.map((m) => `<option value="${esc(m.nome)}">`).join("")}</datalist></div>
@@ -559,6 +560,11 @@ async function telaTurmas() {
         if (!id) throw new Error("Não foi possível criar a turma.");
         await telaTurmas(); aviso("Turma criada! Ela já aparece na inscrição, na agenda e na chamada.");
       });
+    const comp = document.querySelector("#t-comp"), modIn = document.querySelector("#t-mod");
+    comp.onchange = () => {
+      modIn.value = comp.checked ? "Competitiva" : ""; modIn.readOnly = comp.checked;
+      if (comp.checked) { document.querySelector("#t-publica").checked = false; document.querySelector("#t-pacote").checked = false; }
+    };
     const sel = document.querySelector("#t-prof");
     sel.onchange = () => document.querySelector("#t-prof-nome").classList.toggle("oculto", sel.value !== "novo");
   };
