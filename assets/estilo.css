@@ -261,3 +261,34 @@ body, h1, h2, h3 { color: #111111; }
   .menu .sub.oculto { display: none; }
   .menu a.subitem { flex-direction: row; justify-content: flex-start; gap: 12px; font-size: 16px; padding: 14px 16px; text-align: left; }
 }
+
+/* ---------- Modo noturno ---------- */
+.b-tema { font: inherit; font-size: 18px; line-height: 1; width: 40px; height: 40px; border-radius: 50%; border: 0; cursor: pointer;
+  background: rgba(255,255,255,.18); color: #fff; margin-right: 10px; position: relative; z-index: 1; }
+.topo .direita-topo { display: flex; align-items: center; position: relative; z-index: 1; }
+html[data-tema="escuro"] {
+  color-scheme: dark;
+  --fundo: #0E1621; --branco: #17212E; --texto: #E8EEF5; --texto-suave: #9FB0C3; --borda: #2A3A4D;
+  --azul-claro: #133149; --amarelo-claro: #3A3214; --erro: #FF6B6B; --erro-claro: #3A1B1F; --ok: #4CC777; --ok-claro: #15321F;
+  --sombra: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.3);
+}
+html[data-tema="escuro"] body, html[data-tema="escuro"] h1, html[data-tema="escuro"] h2, html[data-tema="escuro"] h3,
+html[data-tema="escuro"] .item .prin, html[data-tema="escuro"] .item .val, html[data-tema="escuro"] .numero .val,
+html[data-tema="escuro"] .turma .nome, html[data-tema="escuro"] .chamada-aluno .prin,
+html[data-tema="escuro"] .numero.destaque, html[data-tema="escuro"] .numero.destaque .val { color: #E8EEF5; }
+html[data-tema="escuro"] .menu { background: #0A1A2B; }
+html[data-tema="escuro"] .mini, html[data-tema="escuro"] .botao.secundario { color: #7CC4EE; border-color: #3A7FAF; }
+html[data-tema="escuro"] .mini.amarelo, html[data-tema="escuro"] .botao.principal { color: #111111; border-color: var(--amarelo); }
+html[data-tema="escuro"] .chip { color: #9ED3F5; }
+html[data-tema="escuro"] .chip.verde, html[data-tema="escuro"] .aviso.ok { color: #8FE0A8; }
+html[data-tema="escuro"] .chip.amarelo { color: #F5D46B; }
+html[data-tema="escuro"] .aviso.info { border-color: #6B5A1E; }
+html[data-tema="escuro"] .aviso.erro { border-color: #6B2A2A; }
+html[data-tema="escuro"] .aviso.ok { border-color: #2C6B42; }
+html[data-tema="escuro"] dialog { background: var(--branco); color: var(--texto); }
+html[data-tema="escuro"] dialog::backdrop { background: rgba(0,0,0,.6); }
+html[data-tema="escuro"] input, html[data-tema="escuro"] select, html[data-tema="escuro"] textarea { background: var(--fundo); color: var(--texto); border-color: var(--borda); }
+html[data-tema="escuro"] .est .qtd, html[data-tema="escuro"] .mkt .foto .tipo, html[data-tema="escuro"] .mkt .envio { color: #9ED3F5; }
+html[data-tema="escuro"] .conc .sug .mini.forte { color: #8FE0A8; }
+html[data-tema="escuro"] .mkt .foto.logo { background: repeating-conic-gradient(#243244 0 25%, #1A2633 0 50%) 0 0/16px 16px; }
+html[data-tema="escuro"] [style*="background:#FCFDFE"], html[data-tema="escuro"] .contrato-texto { background: var(--fundo) !important; }

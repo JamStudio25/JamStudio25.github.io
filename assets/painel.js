@@ -9,6 +9,20 @@ const dataBR = (iso) => iso ? iso.slice(0, 10).split("-").reverse().join("/") : 
 const primeiroNome = (n) => (n ?? "").split(" ")[0];
 const fone = (t) => { const d = digitos(t); return d.length === 11 ? d.replace(/(\d{2})(\d{5})(\d{4})/, "($1) $2-$3") : d.length === 10 ? d.replace(/(\d{2})(\d{4})(\d{4})/, "($1) $2-$3") : (t ?? ""); };
 
+// Modo noturno: lembra a escolha neste aparelho
+const temaSalvo = () => { try { return localStorage.getItem("jam-tema"); } catch { return null; } };
+const aplicarTema = (t) => { document.documentElement.dataset.tema = t === "escuro" ? "escuro" : "claro"; const b = document.getElementById("b-tema"); if (b) { b.textContent = t === "escuro" ? "☀️" : "🌙"; b.title = t === "escuro" ? "Voltar para o modo claro" : "Ativar modo noturno"; b.setAttribute("aria-label", b.title); } };
+aplicarTema(temaSalvo());
+function botaoTema() {
+  if (document.getElementById("b-tema")) return aplicarTema(temaSalvo());
+  const s = $("#saudacao"); if (!s) return;
+  const caixa = document.createElement("span"); caixa.className = "direita-topo";
+  const b = document.createElement("button"); b.id = "b-tema"; b.className = "b-tema"; b.type = "button";
+  b.onclick = () => { const novo = document.documentElement.dataset.tema === "escuro" ? "claro" : "escuro"; try { localStorage.setItem("jam-tema", novo); } catch { b.blur(); } aplicarTema(novo); };
+  s.replaceWith(caixa); caixa.append(b, s);
+  aplicarTema(temaSalvo());
+}
+
 const ETAPAS = {
   interessado: ["Interessado", ""], inscricao_iniciada: ["Inscrição iniciada", ""], inscricao_recebida: ["Inscrição recebida", "amarelo"],
   aguardando_pagamento: ["Aguardando pagamento", "amarelo"], matricula_confirmada: ["Matrícula confirmada", "verde"], ativo: ["Ativo", "verde"],
@@ -1359,6 +1373,7 @@ const gruposAbertos = new Set();
 const permitidas = () => usuario()?.papel === "admin" ? ["inicio", "estoque", "marketing", "alunos", "turmas", "conciliacao", "cobrancas", "chamada", "horaaula", "agenda"] : ["chamada", "horaaula", "agenda"];
 
 async function abrir() {
+  botaoTema();
   const telas = permitidas();
   const atual = telas.includes(location.hash.slice(1)) ? location.hash.slice(1) : telas[0];
   const admin = usuario().papel === "admin";
