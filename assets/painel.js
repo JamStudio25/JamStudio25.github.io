@@ -1366,7 +1366,7 @@ async function abrir() {
   if (celular) gruposAbertos.clear();
   const link = (t, sub) => `<a href="#${t}" class="${t === atual ? "ativo" : ""}${sub ? " subitem" : ""}">${ICONES[t]}<span>${TELAS[t][0]}</span></a>`;
   const GRUPOS = {
-    administrativo: ["Administrativo", ["estoque", "marketing", "alunos", "turmas"]],
+    administrativo: ["Administrativo", ["alunos", "turmas", "marketing", "estoque"]],
     financeiro: ["Financeiro", ["conciliacao", "cobrancas"]],
     professores: [admin ? "Professores" : "Minhas aulas", ["chamada", "horaaula"]],
   };
