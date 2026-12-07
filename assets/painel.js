@@ -1264,7 +1264,9 @@ async function telaMarketing() {
     let fotos = [];
     const montar = () => {
       $("#mk-tit").textContent = `${marca.length ? "Outras fotos" : "Fotos"} (${fotos.length})`;
-      $("#mk-gal").innerHTML = fotos.length ? `<div class="galeria">${fotos.map((f, i) => `<button class="foto" data-i="${i}" aria-label="${esc(f.name)}"><img data-foto="${esc(f.id)}" data-tam="400" alt=""></button>`).join("")}</div>`
+      $("#mk-gal").innerHTML = fotos.length ? `<div class="galeria">${fotos.map((f, i) => /^image\//.test(f.mimeType ?? "image/")
+          ? `<button class="foto${p.tema === "Logos" ? " logo" : ""}" data-i="${i}" aria-label="${esc(f.name)}"><img data-foto="${esc(f.id)}" data-tam="400" alt=""></button>`
+          : `<button class="foto logo" data-i="${i}" aria-label="${esc(f.name)}"><span class="tipo">${esc((f.name.split(".").pop() ?? "").toUpperCase())}</span><span class="leg">${esc(f.name)}</span></button>`).join("")}</div>`
         : '<div class="vazio">Nenhuma foto ainda. Toque em "+ Adicionar fotos".</div>';
       $("#mk-gal").querySelectorAll("img[data-foto]").forEach(carregarMini);
       $("#mk-gal").querySelectorAll("[data-i]").forEach((b) => b.onclick = () => verFoto(Number(b.dataset.i)));
@@ -1275,10 +1277,10 @@ async function telaMarketing() {
       const v = document.createElement("div"); v.id = "mkt-ver";
       v.innerHTML = `<div class="topo-v"><span class="nome">${esc(f.name)} · ${i + 1} de ${fotos.length}</span>
         <span class="acoes-item"><button class="mini" id="v-baixar">Baixar</button><button class="mini" id="v-apagar">Apagar</button><button class="mini amarelo" id="v-fechar">Fechar ✕</button></span></div>
-        <div class="palco"><img data-foto="${esc(f.id)}" data-tam="1600" alt="${esc(f.name)}">
+        <div class="palco">${/^image\//.test(f.mimeType ?? "image/") ? `<img data-foto="${esc(f.id)}" data-tam="1600" alt="${esc(f.name)}">` : `<p style="color:#fff;font-size:18px;text-align:center">Arquivo ${esc((f.name.split(".").pop() ?? "").toUpperCase())}<br><small>Toque em Baixar para abrir no computador.</small></p>`}
         ${i > 0 ? '<button class="nav ant" aria-label="Anterior">‹</button>' : ""}${i < fotos.length - 1 ? '<button class="nav prox" aria-label="Próxima">›</button>' : ""}</div>`;
       document.body.append(v);
-      carregarMini(v.querySelector("img"));
+      if (v.querySelector("img")) carregarMini(v.querySelector("img"));
       const fechar = () => { v.remove(); document.removeEventListener("keydown", tecla); };
       const tecla = (e) => { if (e.key === "Escape") fechar(); if (e.key === "ArrowLeft" && i > 0) { fechar(); verFoto(i - 1); } if (e.key === "ArrowRight" && i < fotos.length - 1) { fechar(); verFoto(i + 1); } };
       document.addEventListener("keydown", tecla);
@@ -1324,9 +1326,15 @@ async function telaMarketing() {
     area.innerHTML = `<div class="mkt"><button class="limpar" id="mk-volta">← Marketing</button>
       <div class="cabeca"><div><div class="etapa-texto">Marketing</div><h1>${t.icone} ${esc(t.tema)}</h1></div>
         <div class="acoes-item"><button class="mini amarelo" id="mk-nova">+ Nova pasta</button></div></div>
+      ${mktTema === "Logos" && st.conectado && links.length ? `<div class="conexao falta"><span>As ${links.length} logos ainda estão só na pasta antiga do Drive. Copie para a pasta <strong>Fotos JAM / Logos</strong> para ficar tudo junto.</span><button class="mini amarelo" id="mk-imp">Copiar logos para o Drive</button></div>` : ""}
       <div class="temas">${doTema.map((p) => { const n = links.filter((l) => l.pasta_id === p.id).length;
         return `<button class="tema pasta" data-pasta="${esc(p.id)}"><span><span class="nome">📁 ${esc(p.nome)}</span>${n ? `<br><span class="sec">${n} arquivo(s) da marca</span>` : ""}</span><span>›</span></button>`; }).join("") || '<div class="vazio">Nenhuma pasta ainda.</div>'}</div></div>`;
     $("#mk-volta").onclick = () => { mktTema = null; telaMarketing(); };
+    $("#mk-imp")?.addEventListener("click", async (e) => {
+      e.target.disabled = true; e.target.textContent = "Copiando... pode levar 1 minuto";
+      try { const r = await driveJson({ acao: "importar_logos" }); await recarregar(r.falhas.length ? `${r.copiados} copiada(s). Não foram: ${r.falhas.join(" · ")}` : `Pronto! ${r.copiados} logo(s) copiada(s) para Fotos JAM / Logos.`); }
+      catch (err) { aviso(err.message, "erro"); e.target.disabled = false; e.target.textContent = "Copiar logos para o Drive"; }
+    });
     area.querySelectorAll("[data-pasta]").forEach((b) => b.onclick = () => { mktPasta = b.dataset.pasta; telaMarketing(); window.scrollTo(0, 0); });
     $("#mk-nova").onclick = () => dialogo(`<h2>Nova pasta em ${esc(t.tema)}</h2><div class="campo"><label for="d-nome">Nome da pasta</label><input id="d-nome" type="text" placeholder="${mktTema === "Competições" ? "Ex.: Festival de Joinville 2027" : "Ex.: Mostra 2027"}"></div>`,
       async (f) => { const id = await rpc("criar_pasta_marketing", { p_tema: mktTema, p_nome: f.querySelector("#d-nome").value }); mktPasta = id; await recarregar("Pasta criada."); });
