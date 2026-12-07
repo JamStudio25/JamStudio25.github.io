@@ -1219,7 +1219,7 @@ async function telaMarketing() {
   if (params.has("google")) {
     const g = params.get("google");
     history.replaceState(null, "", location.pathname + location.hash);
-    setTimeout(() => aviso(g === "ok" ? "Google Drive conectado! As fotos vão para a pasta \"Fotos JAM\"." : "Não foi possível conectar o Google Drive. Tente de novo.", g === "ok" ? "ok" : "erro"), 50);
+    setTimeout(() => aviso(g === "ok" ? "Google Drive conectado! As fotos vão para a pasta \"Fotos JAM\"." : g === "sem_permissao" ? "Faltou liberar o Drive: conecte de novo e, na tela do Google, marque a caixinha do Google Drive antes de Continuar." : "Não foi possível conectar o Google Drive. Tente de novo.", g === "ok" ? "ok" : "erro"), 50);
   }
   const [pastas, links, st] = await Promise.all([
     ler("marketing_pastas", "order=tema,ordem,nome"),
