@@ -1017,7 +1017,7 @@ async function telaConciliacao() {
 // ---------------------------------------------------------------------
 // ESTOQUE (admin) — produtos do JAM, baixas de venda e brinde
 // ---------------------------------------------------------------------
-let produtoAberto = null;
+let produtoAberto = null, ordenandoEstoque = false;
 const nomeProduto = (p) => p.variante ? `${p.nome} ${p.variante}` : p.nome;
 const centavosDe = (txt) => Math.round(Number(String(txt ?? "").replace(/\s|R\$/g, "").replace(/\./g, "").replace(",", ".")) * 100);
 const paraCampo = (c) => (Number(c) / 100).toFixed(2).replace(".", ",");
@@ -1043,6 +1043,8 @@ async function telaEstoque() {
 .est .tam-op:has(input:checked){border-color:var(--azul);background:var(--azul-claro)}.est .tam-op .nome{font-weight:800;min-width:26px}
 .est .tam-op input[type=checkbox]{width:20px;height:20px;accent-color:var(--azul)}
 #dialogo-form .est .tam-op input[type=number]{width:64px;padding:6px 8px;margin-left:auto}
+.est .ord{display:flex;gap:8px;align-items:center;padding:10px 14px;border:1px solid var(--borda);border-radius:12px;background:var(--branco)}
+.est .ord .nome{flex:1;font-weight:700;font-size:16px}.est .ord .mini{min-width:44px;font-size:18px}.est .ord .mini:disabled{opacity:.3}
 .est .tipo-op input{accent-color:var(--azul)}.est .tipo-op label:has(input:checked){border-color:var(--azul);background:var(--azul-claro)}
 </style>`);
   const [prods, movs] = await Promise.all([
@@ -1232,7 +1234,29 @@ async function telaEstoque() {
   const grupos = [];
   prods.forEach((p) => { const g = grupos.find((x) => x.nome === p.nome); g ? g.itens.push(p) : grupos.push({ nome: p.nome, itens: [p] }); });
   const qtdTag = (q) => `<span class="qtd${q <= 0 ? " zero" : ""}">${q}</span>`;
-  area.innerHTML = `<div class="est"><div class="cabeca"><div><div class="etapa-texto">Produtos do JAM</div><h1>Estoque</h1></div><button class="mini amarelo" id="es-novo">+ Novo produto</button></div>
+  if (ordenandoEstoque) {
+    const nomes = grupos.map((g) => g.nome);
+    const desenhar = () => {
+      area.innerHTML = `<div class="est"><div class="cabeca"><div><div class="etapa-texto">Estoque</div><h1>Mudar ordem</h1></div></div>
+        <p class="sub">Use as setas para subir ou descer cada produto. Depois toque em "Salvar ordem".</p>
+        <div class="prods">${nomes.map((n, i) => `<div class="ord"><span class="nome">${esc(n)}</span>
+          <button class="mini" data-sobe="${i}"${i === 0 ? " disabled" : ""} aria-label="Subir ${esc(n)}">↑</button>
+          <button class="mini" data-desce="${i}"${i === nomes.length - 1 ? " disabled" : ""} aria-label="Descer ${esc(n)}">↓</button></div>`).join("")}</div>
+        <div class="acoes-item" style="margin-top:16px;justify-content:flex-end"><button class="botao secundario" id="or-cancela">Cancelar</button><button class="botao principal" id="or-salva">Salvar ordem</button></div></div>`;
+      const trocar = (i, j) => { [nomes[i], nomes[j]] = [nomes[j], nomes[i]]; desenhar(); area.querySelector(`[data-${j < i ? "sobe" : "desce"}="${j}"]`)?.focus(); };
+      area.querySelectorAll("[data-sobe]").forEach((b) => b.onclick = () => trocar(Number(b.dataset.sobe), Number(b.dataset.sobe) - 1));
+      area.querySelectorAll("[data-desce]").forEach((b) => b.onclick = () => trocar(Number(b.dataset.desce), Number(b.dataset.desce) + 1));
+      $("#or-cancela").onclick = () => { ordenandoEstoque = false; telaEstoque(); };
+      $("#or-salva").onclick = async (e) => {
+        e.target.disabled = true;
+        try { await rpc("ordenar_produtos", { p_nomes: nomes }); ordenandoEstoque = false; await recarregar("Ordem salva."); }
+        catch (err) { aviso(err.message, "erro"); e.target.disabled = false; }
+      };
+    };
+    desenhar();
+    return;
+  }
+  area.innerHTML = `<div class="est"><div class="cabeca"><div><div class="etapa-texto">Produtos do JAM</div><h1>Estoque</h1></div><div class="acoes-item"><button class="mini" id="es-ordem">↕ Mudar ordem</button><button class="mini amarelo" id="es-novo">+ Novo produto</button></div></div>
     <div class="numeros">
       <div class="numero destaque"><div class="rot">Itens em estoque</div><div class="val">${prods.reduce((s, p) => s + Math.max(0, p.quantidade), 0)}</div></div>
       <div class="numero"><div class="rot">Vendidos neste mês</div><div class="val">${geral.vendidos}</div><div class="rot">${reais(geral.valor)}</div></div>
@@ -1246,6 +1270,7 @@ async function telaEstoque() {
   area.querySelectorAll("[data-prod]").forEach((b) => b.onclick = () => { produtoAberto = b.dataset.prod; telaEstoque(); window.scrollTo(0, 0); });
   area.querySelectorAll("[data-editar]").forEach((b) => b.onclick = () => editarProduto(b.dataset.editar));
   $("#es-novo").onclick = novoProduto;
+  $("#es-ordem").onclick = () => { ordenandoEstoque = true; telaEstoque(); window.scrollTo(0, 0); };
 }
 
 // ---------------------------------------------------------------------
