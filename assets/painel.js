@@ -1168,7 +1168,7 @@ const TEMAS_MKT = [
   { tema: "Equipe", icone: "🤝", desc: "Professores e equipe" },
   { tema: "Logos", icone: "✳️", desc: "Logos e símbolos da marca" },
 ];
-let mktTema = null, mktPasta = null;
+let mktPasta = null;
 const miniaturas = new Map();
 const drive = async (corpo) => {
   let token = null;
@@ -1242,7 +1242,7 @@ async function telaMarketing() {
     setTimeout(() => aviso(g === "ok" ? "Google Drive conectado! As fotos vão para a pasta \"Fotos JAM\"." : g === "sem_permissao" ? "Faltou liberar o Drive: conecte de novo e, na tela do Google, marque a caixinha do Google Drive antes de Continuar." : "Não foi possível conectar o Google Drive. Tente de novo.", g === "ok" ? "ok" : "erro"), 50);
   }
   const [pastas, links, st] = await Promise.all([
-    ler("marketing_pastas", "order=tema,ordem,nome"),
+    ler("marketing_pastas", "order=ordem,nome"),
     ler("marketing_links", "order=nome"),
     driveJson({ acao: "status" }).catch(() => ({ configurado: false, conectado: false })),
   ]);
@@ -1259,16 +1259,32 @@ async function telaMarketing() {
       async () => { await driveJson({ acao: "desconectar" }); await recarregar("Google Drive desconectado."); }));
   };
 
-  // ---------- Galeria de uma pasta ----------
+  const cartaoPasta = (f) => { const n = pastas.filter((x) => x.pai_id === f.id).length, m = links.filter((l) => l.pasta_id === f.id).length;
+    return `<button class="tema pasta" data-pasta="${esc(f.id)}"><span><span class="nome">📁 ${esc(f.nome)}</span>${n || m ? `<br><span class="sec">${[n ? `${n} pasta(s)` : "", m ? `${m} arquivo(s) da marca` : ""].filter(Boolean).join(" · ")}</span>` : ""}</span><span>›</span></button>`; };
+  const ligarPastas = (pai) => {
+    area.querySelectorAll("[data-pasta]").forEach((b) => b.onclick = () => { mktPasta = b.dataset.pasta; telaMarketing(); window.scrollTo(0, 0); });
+    $("#mk-nova")?.addEventListener("click", () => dialogo(`<h2>Nova pasta${pai ? ` em ${esc(pai.nome)}` : " no Marketing"}</h2>
+      <div class="campo"><label for="d-nome">Nome da pasta</label><input id="d-nome" type="text" placeholder="Ex.: Festival de Joinville 2027"></div>
+      <p class="sub">${pai ? "Ela fica dentro desta pasta, aqui e no Google Drive." : "Ela aparece junto com Mostras JAM, Competições, Aulas, Equipe e Logos."}</p>`,
+      async (f) => { await rpc("criar_pasta_marketing", { p_pai: pai ? pai.id : null, p_nome: f.querySelector("#d-nome").value }); await recarregar("Pasta criada."); }));
+  };
+
+  // ---------- Dentro de uma pasta: subpastas + fotos ----------
   if (mktPasta) {
     const p = pastas.find((x) => x.id === mktPasta);
     if (!p) { mktPasta = null; return telaMarketing(); }
+    const pai = pastas.find((x) => x.id === p.pai_id);
+    const filhas = pastas.filter((x) => x.pai_id === p.id);
     const marca = links.filter((l) => l.pasta_id === p.id);
-    const titulo = p.nome ?? p.tema;
-    area.innerHTML = `<div class="mkt"><button class="limpar" id="mk-volta">← ${esc(p.nome ? p.tema : "Marketing")}</button>
-      <div class="cabeca"><div><div class="etapa-texto">Marketing · ${esc(p.tema)}</div><h1>${esc(titulo)}</h1></div>
-        <div class="acoes-item">${p.nome ? '<button class="mini" id="mk-ren">Renomear</button>' : ""}${st.conectado ? '<a class="mini" id="mk-drive" target="_blank" rel="noopener" style="display:none">Abrir no Drive</a><button class="mini amarelo" id="mk-add">+ Adicionar fotos</button>' : ""}</div></div>
+    const caminho = []; for (let x = pai; x; x = pastas.find((y) => y.id === x.pai_id)) caminho.unshift(x.nome);
+    const icone = !p.pai_id ? (TEMAS_MKT.find((t) => t.tema === p.nome)?.icone ?? "📁") : "📁";
+    const linksLogos = !p.pai_id && p.nome === "Logos" ? links.length : 0;
+    area.innerHTML = `<div class="mkt"><button class="limpar" id="mk-volta">← ${esc(pai ? pai.nome : "Marketing")}</button>
+      <div class="cabeca"><div><div class="etapa-texto">Marketing${caminho.length ? " · " + esc(caminho.join(" / ")) : ""}</div><h1>${icone} ${esc(p.nome)}</h1></div>
+        <div class="acoes-item"><button class="mini" id="mk-ren">Renomear</button><button class="mini" id="mk-nova">+ Nova pasta</button>${st.conectado ? '<a class="mini" id="mk-drive" target="_blank" rel="noopener" style="display:none">Abrir no Drive</a><button class="mini amarelo" id="mk-add">+ Adicionar fotos</button>' : ""}</div></div>
       ${conexao}
+      ${linksLogos && st.conectado ? `<div class="conexao falta"><span>As ${linksLogos} logos ainda estão só na pasta antiga do Drive. Copie para a pasta <strong>Fotos JAM / Logos</strong> para ficar tudo junto.</span><button class="mini amarelo" id="mk-imp">Copiar logos para o Drive</button></div>` : ""}
+      ${filhas.length ? `<div class="temas" style="margin-bottom:16px">${filhas.map(cartaoPasta).join("")}</div>` : ""}
       <input type="file" id="mk-arq" accept="image/*" multiple hidden>
       <p class="envio" id="mk-envio"></p>
       ${marca.length ? `<div class="cartao"><h2>Arquivos da marca (${marca.length})</h2><p class="sub">Toque para baixar. PNG serve para posts e artes; PDF e AI são para gráfica e estampa.</p>
@@ -1276,9 +1292,15 @@ async function telaMarketing() {
           ${ext === "png" || ext === "jpg" ? `<img src="https://drive.google.com/thumbnail?id=${encodeURIComponent(l.drive_file_id)}&sz=w400" alt="${esc(l.nome)}" loading="lazy">` : `<span class="tipo">${esc(ext.toUpperCase())}</span>`}
           <span class="leg">${esc(l.nome)}</span></a>`; }).join("")}</div></div>` : ""}
       <div class="cartao"><h2 id="mk-tit">${marca.length ? "Outras fotos" : "Fotos"}</h2><div id="mk-gal">${st.conectado ? '<div class="vazio">Carregando fotos...</div>' : '<div class="vazio">As fotos aparecem aqui depois de conectar o Google Drive.</div>'}</div></div></div>`;
-    $("#mk-volta").onclick = () => { mktPasta = null; if (!p.nome) mktTema = null; telaMarketing(); };
+    $("#mk-volta").onclick = () => { mktPasta = p.pai_id ?? null; telaMarketing(); window.scrollTo(0, 0); };
     ligarConexao();
-    $("#mk-ren")?.addEventListener("click", () => dialogo(`<h2>Renomear pasta</h2><div class="campo"><label for="d-nome">Nome</label><input id="d-nome" type="text" value="${esc(p.nome)}"></div>`,
+    ligarPastas(p);
+    $("#mk-imp")?.addEventListener("click", async (e) => {
+      e.target.disabled = true; e.target.textContent = "Copiando... pode levar 1 minuto";
+      try { const r = await driveJson({ acao: "importar_logos" }); await recarregar(r.falhas.length ? `${r.copiados} copiada(s). Não foram: ${r.falhas.join(" · ")}` : `Pronto! ${r.copiados} logo(s) copiada(s) para Fotos JAM / Logos.`); }
+      catch (err) { aviso(err.message, "erro"); e.target.disabled = false; e.target.textContent = "Copiar logos para o Drive"; }
+    });
+    $("#mk-ren")?.addEventListener("click", () => dialogo(`<h2>Renomear pasta</h2><div class="campo"><label for="d-nome">Nome</label><input id="d-nome" type="text" value="${esc(p.nome)}"></div>${!p.pai_id ? '<p class="sub">O nome muda aqui e no Google Drive.</p>' : ""}`,
       async (f) => { await rpc("renomear_pasta_marketing", { p_pasta: p.id, p_nome: f.querySelector("#d-nome").value }); if (st.conectado) await driveJson({ acao: "renomear_pasta", pasta_id: p.id }).catch(() => {}); await recarregar("Pasta renomeada."); }));
     if (!st.conectado) return;
     let fotos = [];
@@ -1287,7 +1309,7 @@ async function telaMarketing() {
       $("#mk-gal").innerHTML = fotos.length ? `<div class="galeria">${fotos.map((f, i) => /^image\//.test(f.mimeType ?? "image/")
           ? `<button class="foto${p.tema === "Logos" ? " logo" : ""}" data-i="${i}" aria-label="${esc(f.name)}"><img data-foto="${esc(f.id)}" data-tam="400" alt=""></button>`
           : `<button class="foto logo" data-i="${i}" aria-label="${esc(f.name)}"><span class="tipo">${esc((f.name.split(".").pop() ?? "").toUpperCase())}</span><span class="leg">${esc(f.name)}</span></button>`).join("")}</div>`
-        : '<div class="vazio">Nenhuma foto ainda. Toque em "+ Adicionar fotos".</div>';
+        : `<div class="vazio">${filhas.length ? "Nenhuma foto solta aqui. As fotos estão nas pastas acima, ou toque em \"+ Adicionar fotos\"." : "Nenhuma foto ainda. Toque em \"+ Adicionar fotos\"."}</div>`;
       $("#mk-gal").querySelectorAll("img[data-foto]").forEach(carregarMini);
       $("#mk-gal").querySelectorAll("[data-i]").forEach((b) => b.onclick = () => verFoto(Number(b.dataset.i)));
     };
@@ -1339,39 +1361,15 @@ async function telaMarketing() {
     return;
   }
 
-  // ---------- Pastas de um tema ----------
-  if (mktTema) {
-    const doTema = pastas.filter((p) => p.tema === mktTema && p.nome);
-    const t = TEMAS_MKT.find((x) => x.tema === mktTema) ?? { tema: mktTema, icone: "📁" };
-    area.innerHTML = `<div class="mkt"><button class="limpar" id="mk-volta">← Marketing</button>
-      <div class="cabeca"><div><div class="etapa-texto">Marketing</div><h1>${t.icone} ${esc(t.tema)}</h1></div>
-        <div class="acoes-item"><button class="mini amarelo" id="mk-nova">+ Nova pasta</button></div></div>
-      ${mktTema === "Logos" && st.conectado && links.length ? `<div class="conexao falta"><span>As ${links.length} logos ainda estão só na pasta antiga do Drive. Copie para a pasta <strong>Fotos JAM / Logos</strong> para ficar tudo junto.</span><button class="mini amarelo" id="mk-imp">Copiar logos para o Drive</button></div>` : ""}
-      <div class="temas">${doTema.map((p) => { const n = links.filter((l) => l.pasta_id === p.id).length;
-        return `<button class="tema pasta" data-pasta="${esc(p.id)}"><span><span class="nome">📁 ${esc(p.nome)}</span>${n ? `<br><span class="sec">${n} arquivo(s) da marca</span>` : ""}</span><span>›</span></button>`; }).join("") || '<div class="vazio">Nenhuma pasta ainda.</div>'}</div></div>`;
-    $("#mk-volta").onclick = () => { mktTema = null; telaMarketing(); };
-    $("#mk-imp")?.addEventListener("click", async (e) => {
-      e.target.disabled = true; e.target.textContent = "Copiando... pode levar 1 minuto";
-      try { const r = await driveJson({ acao: "importar_logos" }); await recarregar(r.falhas.length ? `${r.copiados} copiada(s). Não foram: ${r.falhas.join(" · ")}` : `Pronto! ${r.copiados} logo(s) copiada(s) para Fotos JAM / Logos.`); }
-      catch (err) { aviso(err.message, "erro"); e.target.disabled = false; e.target.textContent = "Copiar logos para o Drive"; }
-    });
-    area.querySelectorAll("[data-pasta]").forEach((b) => b.onclick = () => { mktPasta = b.dataset.pasta; telaMarketing(); window.scrollTo(0, 0); });
-    $("#mk-nova").onclick = () => dialogo(`<h2>Nova pasta em ${esc(t.tema)}</h2><div class="campo"><label for="d-nome">Nome da pasta</label><input id="d-nome" type="text" placeholder="${mktTema === "Competições" ? "Ex.: Festival de Joinville 2027" : "Ex.: Mostra 2027"}"></div>`,
-      async (f) => { const id = await rpc("criar_pasta_marketing", { p_tema: mktTema, p_nome: f.querySelector("#d-nome").value }); mktPasta = id; await recarregar("Pasta criada."); });
-    return;
-  }
-
-  // ---------- Temas ----------
-  area.innerHTML = `<div class="mkt"><div class="cabeca"><div><div class="etapa-texto">Administrativo</div><h1>Marketing</h1></div></div>
+  // ---------- Marketing (pastas principais) ----------
+  const raizes = pastas.filter((x) => !x.pai_id);
+  area.innerHTML = `<div class="mkt"><div class="cabeca"><div><div class="etapa-texto">Administrativo</div><h1>Marketing</h1></div>
+      <button class="mini amarelo" id="mk-nova">+ Nova pasta</button></div>
     ${conexao}
-    <div class="temas">${TEMAS_MKT.map((t) => { const qtd = pastas.filter((p) => p.tema === t.tema && p.nome).length;
-      return `<button class="tema" data-tema="${esc(t.tema)}"><span class="ic">${t.icone}</span><span class="nome">${esc(t.tema)}</span><span class="sec">${qtd ? `${qtd} pasta(s)` : esc(t.desc)}</span></button>`; }).join("")}</div></div>`;
+    <div class="temas">${raizes.map((r) => { const t = TEMAS_MKT.find((x) => x.tema === r.nome); const qtd = pastas.filter((x) => x.pai_id === r.id).length;
+      return `<button class="tema" data-pasta="${esc(r.id)}"><span class="ic">${t?.icone ?? "📁"}</span><span class="nome">${esc(r.nome)}</span><span class="sec">${qtd ? `${qtd} pasta(s)` : esc(t?.desc ?? "Pasta")}</span></button>`; }).join("")}</div></div>`;
   ligarConexao();
-  area.querySelectorAll("[data-tema]").forEach((b) => b.onclick = () => {
-    const t = b.dataset.tema, direta = pastas.find((p) => p.tema === t && !p.nome);
-    if (direta && !pastas.some((p) => p.tema === t && p.nome)) { mktTema = t; mktPasta = direta.id; } else mktTema = t;
-    telaMarketing(); window.scrollTo(0, 0);
-  });
+  ligarPastas(null);
 }
 
 const TELAS = { marketing: ["Marketing", telaMarketing], estoque: ["Estoque", telaEstoque], inicio: ["Início", telaInicio], cobrancas: ["Cobranças", telaCobrancas], conciliacao: ["Conciliação", telaConciliacao], alunos: ["Alunos", telaAlunos], turmas: ["Turmas", telaTurmas], chamada: ["Chamada", telaChamada], horaaula: ["Hora aula", telaHoraAula], agenda: ["Agenda", telaAgenda] };
