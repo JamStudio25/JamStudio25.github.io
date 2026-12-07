@@ -1,4 +1,4 @@
-import { DEMO, reais, digitos } from "./api.js";
+import { DEMO, CONFIG, reais, digitos } from "./api.js";
 import { entrar, sair, usuario, ler, rpc, funcao, alterar, inserir, lerLinkDoEmail, definirSenha, esqueciSenha } from "./sessao.js";
 
 const $ = (s) => document.querySelector(s);
@@ -26,6 +26,7 @@ const ICONES = {
   financeiro: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.6-.6-3-1.6M12 6.5v11"/></svg>',
   professores: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="3.5"/><path d="M5 21c.8-4 3.6-6.5 7-6.5s6.2 2.5 7 6.5"/></svg>',
   horaaula: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  marketing: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg>',
   estoque: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/></svg>',
   conciliacao: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 21h18"/></svg>',
   chamada: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v3h6V3M9 12l2 2 4-4"/></svg>',
@@ -1137,9 +1138,217 @@ async function telaEstoque() {
   area.querySelectorAll("[data-prod]").forEach((b) => b.onclick = () => { produtoAberto = b.dataset.prod; telaEstoque(); window.scrollTo(0, 0); });
 }
 
-const TELAS = { estoque: ["Estoque", telaEstoque], inicio: ["Início", telaInicio], cobrancas: ["Cobranças", telaCobrancas], conciliacao: ["Conciliação", telaConciliacao], alunos: ["Alunos", telaAlunos], turmas: ["Turmas", telaTurmas], chamada: ["Chamada", telaChamada], horaaula: ["Hora aula", telaHoraAula], agenda: ["Agenda", telaAgenda] };
+// ---------------------------------------------------------------------
+// MARKETING (admin) — fotos e logos; as fotos ficam no Google Drive ("Fotos JAM")
+// ---------------------------------------------------------------------
+const TEMAS_MKT = [
+  { tema: "Mostras JAM", icone: "🎭", desc: "Mostras e espetáculos" },
+  { tema: "Competições", icone: "🏆", desc: "Festivais e competições" },
+  { tema: "Aulas", icone: "💃", desc: "Fotos das aulas" },
+  { tema: "Equipe", icone: "🤝", desc: "Professores e equipe" },
+  { tema: "Logos", icone: "✳️", desc: "Logos e símbolos da marca" },
+];
+let mktTema = null, mktPasta = null;
+const miniaturas = new Map();
+const drive = async (corpo) => {
+  let token = null;
+  try { token = JSON.parse(sessionStorage.getItem("jam-sessao") ?? "null")?.token; } catch { token = null; }
+  const multipart = corpo instanceof FormData;
+  const r = await fetch(`${CONFIG.SUPABASE_URL}/functions/v1/google-drive`, {
+    method: "POST",
+    headers: { apikey: CONFIG.SUPABASE_ANON_KEY, Authorization: `Bearer ${token}`, ...(multipart ? {} : { "Content-Type": "application/json" }) },
+    body: multipart ? corpo : JSON.stringify(corpo),
+  });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.erro ?? "Não foi possível falar com o Google Drive."); }
+  return r;
+};
+const driveJson = async (corpo) => (await drive(corpo)).json();
+
+// Carrega miniaturas aos poucos (6 por vez) e guarda para não baixar de novo
+const filaMini = []; let ativosMini = 0;
+function carregarMini(img) {
+  const chave = `${img.dataset.foto}:${img.dataset.tam}`;
+  if (miniaturas.has(chave)) { img.src = miniaturas.get(chave); img.classList.add("ok"); return; }
+  filaMini.push(img); proximaMini();
+}
+function proximaMini() {
+  while (ativosMini < 6 && filaMini.length) {
+    const img = filaMini.shift(); ativosMini++;
+    const chave = `${img.dataset.foto}:${img.dataset.tam}`;
+    drive({ acao: "miniatura", id: img.dataset.foto, tam: Number(img.dataset.tam) })
+      .then((r) => r.blob()).then((b) => { const u = URL.createObjectURL(b); miniaturas.set(chave, u); img.src = u; img.classList.add("ok"); })
+      .catch(() => img.classList.add("falhou"))
+      .finally(() => { ativosMini--; proximaMini(); });
+  }
+}
+// Foto grande do celular: reduz para no máximo 4000 px antes de enviar (só se passar de 12 MB)
+async function prepararFoto(arq) {
+  if (arq.size <= 12 * 1024 * 1024 || !/^image\/(jpeg|png|webp)/.test(arq.type)) return arq;
+  const bmp = await createImageBitmap(arq);
+  const esc2 = Math.min(1, 4000 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas"); c.width = Math.round(bmp.width * esc2); c.height = Math.round(bmp.height * esc2);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.9));
+  return new File([blob], arq.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
+}
+
+async function telaMarketing() {
+  if (!document.getElementById("css-mkt")) document.head.insertAdjacentHTML("beforeend", `<style id="css-mkt">
+.mkt .temas{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.mkt .tema{display:flex;flex-direction:column;gap:6px;align-items:flex-start;padding:18px;border:1px solid var(--borda);border-radius:16px;background:var(--branco);cursor:pointer;font:inherit;color:inherit;text-align:left;box-shadow:var(--sombra)}
+.mkt .tema:hover{border-color:var(--azul)}.mkt .tema .ic{font-size:30px}.mkt .tema .nome{font-weight:800;font-size:18px}.mkt .tema .sec{font-size:13px}
+.mkt .tema.pasta{flex-direction:row;align-items:center;justify-content:space-between}
+.mkt .galeria{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.mkt .foto{position:relative;aspect-ratio:1;border-radius:12px;overflow:hidden;background:var(--azul-claro);border:0;padding:0;cursor:pointer}
+.mkt .foto img{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .2s}.mkt .foto img.ok{opacity:1}
+.mkt .foto.logo{background:repeating-conic-gradient(#e9eef3 0 25%,#fff 0 50%) 0 0/16px 16px}.mkt .foto.logo img{object-fit:contain;padding:10px;opacity:1}
+.mkt .foto .leg{position:absolute;left:0;right:0;bottom:0;padding:6px 8px;font-size:12px;font-weight:700;background:rgba(0,0,0,.55);color:#fff;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mkt .foto .tipo{position:absolute;inset:0;display:grid;place-items:center;font-weight:800;font-size:22px;color:var(--azul-escuro)}
+.mkt .conexao{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:12px 16px;border-radius:14px;background:var(--azul-claro);margin-bottom:16px;font-size:14px}
+.mkt .conexao.falta{background:var(--amarelo-claro)}
+.mkt .envio{font-weight:700;color:var(--azul-escuro)}
+#mkt-ver{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.92);display:flex;flex-direction:column}
+#mkt-ver .topo-v{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:10px 12px;color:#fff}
+#mkt-ver .topo-v .nome{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mkt-ver .palco{flex:1;display:grid;place-items:center;min-height:0;position:relative}
+#mkt-ver img{max-width:100%;max-height:100%;object-fit:contain}
+#mkt-ver .nav{position:absolute;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.15);color:#fff;border:0;border-radius:50%;width:48px;height:48px;font-size:22px;cursor:pointer}
+#mkt-ver .nav.ant{left:10px}#mkt-ver .nav.prox{right:10px}
+</style>`);
+  const params = new URLSearchParams(location.search);
+  if (params.has("google")) {
+    const g = params.get("google");
+    history.replaceState(null, "", location.pathname + location.hash);
+    setTimeout(() => aviso(g === "ok" ? "Google Drive conectado! As fotos vão para a pasta \"Fotos JAM\"." : "Não foi possível conectar o Google Drive. Tente de novo.", g === "ok" ? "ok" : "erro"), 50);
+  }
+  const [pastas, links, st] = await Promise.all([
+    ler("marketing_pastas", "order=tema,ordem,nome"),
+    ler("marketing_links", "order=nome"),
+    driveJson({ acao: "status" }).catch(() => ({ configurado: false, conectado: false })),
+  ]);
+  const recarregar = async (msg) => { await telaMarketing(); if (msg) aviso(msg); };
+  const conexao = st.conectado
+    ? `<div class="conexao"><span>✅ Fotos salvas no Google Drive${st.email ? ` de <strong>${esc(st.email)}</strong>` : ""}, na pasta <strong>Fotos JAM</strong>.</span><button class="mini" id="mk-desc">Desconectar</button></div>`
+    : `<div class="conexao falta"><span>${st.configurado ? "Conecte a conta Google do JAM para enviar e ver as fotos." : "O Google Drive ainda está sendo configurado. Os logos já funcionam."}</span>${st.configurado ? '<button class="mini amarelo" id="mk-con">Conectar Google Drive</button>' : ""}</div>`;
+  const ligarConexao = () => {
+    $("#mk-con")?.addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      try { const { url } = await driveJson({ acao: "conectar" }); location.href = url; } catch (err) { aviso(err.message, "erro"); e.target.disabled = false; }
+    });
+    $("#mk-desc")?.addEventListener("click", () => dialogo(`<h2>Desconectar o Google Drive?</h2><p class="sub">As fotos continuam no Drive. O painel só para de enviar e mostrar até conectar de novo.</p>`,
+      async () => { await driveJson({ acao: "desconectar" }); await recarregar("Google Drive desconectado."); }));
+  };
+
+  // ---------- Galeria de uma pasta ----------
+  if (mktPasta) {
+    const p = pastas.find((x) => x.id === mktPasta);
+    if (!p) { mktPasta = null; return telaMarketing(); }
+    const marca = links.filter((l) => l.pasta_id === p.id);
+    const titulo = p.nome ?? p.tema;
+    area.innerHTML = `<div class="mkt"><button class="limpar" id="mk-volta">← ${esc(p.nome ? p.tema : "Marketing")}</button>
+      <div class="cabeca"><div><div class="etapa-texto">Marketing · ${esc(p.tema)}</div><h1>${esc(titulo)}</h1></div>
+        <div class="acoes-item">${p.nome ? '<button class="mini" id="mk-ren">Renomear</button>' : ""}${st.conectado ? '<a class="mini" id="mk-drive" target="_blank" rel="noopener" style="display:none">Abrir no Drive</a><button class="mini amarelo" id="mk-add">+ Adicionar fotos</button>' : ""}</div></div>
+      ${conexao}
+      <input type="file" id="mk-arq" accept="image/*" multiple hidden>
+      <p class="envio" id="mk-envio"></p>
+      ${marca.length ? `<div class="cartao"><h2>Arquivos da marca (${marca.length})</h2><p class="sub">Toque para baixar. PNG serve para posts e artes; PDF e AI são para gráfica e estampa.</p>
+        <div class="galeria">${marca.map((l) => { const ext = (l.nome.split(".").pop() ?? "").toLowerCase(); return `<a class="foto logo" href="https://drive.google.com/uc?export=download&id=${encodeURIComponent(l.drive_file_id)}" target="_blank" rel="noopener" title="${esc(l.nome)}">
+          ${ext === "png" || ext === "jpg" ? `<img src="https://drive.google.com/thumbnail?id=${encodeURIComponent(l.drive_file_id)}&sz=w400" alt="${esc(l.nome)}" loading="lazy">` : `<span class="tipo">${esc(ext.toUpperCase())}</span>`}
+          <span class="leg">${esc(l.nome)}</span></a>`; }).join("")}</div></div>` : ""}
+      <div class="cartao"><h2 id="mk-tit">${marca.length ? "Outras fotos" : "Fotos"}</h2><div id="mk-gal">${st.conectado ? '<div class="vazio">Carregando fotos...</div>' : '<div class="vazio">As fotos aparecem aqui depois de conectar o Google Drive.</div>'}</div></div></div>`;
+    $("#mk-volta").onclick = () => { mktPasta = null; if (!p.nome) mktTema = null; telaMarketing(); };
+    ligarConexao();
+    $("#mk-ren")?.addEventListener("click", () => dialogo(`<h2>Renomear pasta</h2><div class="campo"><label for="d-nome">Nome</label><input id="d-nome" type="text" value="${esc(p.nome)}"></div>`,
+      async (f) => { await rpc("renomear_pasta_marketing", { p_pasta: p.id, p_nome: f.querySelector("#d-nome").value }); if (st.conectado) await driveJson({ acao: "renomear_pasta", pasta_id: p.id }).catch(() => {}); await recarregar("Pasta renomeada."); }));
+    if (!st.conectado) return;
+    let fotos = [];
+    const montar = () => {
+      $("#mk-tit").textContent = `${marca.length ? "Outras fotos" : "Fotos"} (${fotos.length})`;
+      $("#mk-gal").innerHTML = fotos.length ? `<div class="galeria">${fotos.map((f, i) => `<button class="foto" data-i="${i}" aria-label="${esc(f.name)}"><img data-foto="${esc(f.id)}" data-tam="400" alt=""></button>`).join("")}</div>`
+        : '<div class="vazio">Nenhuma foto ainda. Toque em "+ Adicionar fotos".</div>';
+      $("#mk-gal").querySelectorAll("img[data-foto]").forEach(carregarMini);
+      $("#mk-gal").querySelectorAll("[data-i]").forEach((b) => b.onclick = () => verFoto(Number(b.dataset.i)));
+    };
+    const verFoto = (i) => {
+      document.getElementById("mkt-ver")?.remove();
+      const f = fotos[i];
+      const v = document.createElement("div"); v.id = "mkt-ver";
+      v.innerHTML = `<div class="topo-v"><span class="nome">${esc(f.name)} · ${i + 1} de ${fotos.length}</span>
+        <span class="acoes-item"><button class="mini" id="v-baixar">Baixar</button><button class="mini" id="v-apagar">Apagar</button><button class="mini amarelo" id="v-fechar">Fechar ✕</button></span></div>
+        <div class="palco"><img data-foto="${esc(f.id)}" data-tam="1600" alt="${esc(f.name)}">
+        ${i > 0 ? '<button class="nav ant" aria-label="Anterior">‹</button>' : ""}${i < fotos.length - 1 ? '<button class="nav prox" aria-label="Próxima">›</button>' : ""}</div>`;
+      document.body.append(v);
+      carregarMini(v.querySelector("img"));
+      const fechar = () => { v.remove(); document.removeEventListener("keydown", tecla); };
+      const tecla = (e) => { if (e.key === "Escape") fechar(); if (e.key === "ArrowLeft" && i > 0) { fechar(); verFoto(i - 1); } if (e.key === "ArrowRight" && i < fotos.length - 1) { fechar(); verFoto(i + 1); } };
+      document.addEventListener("keydown", tecla);
+      v.querySelector("#v-fechar").onclick = fechar;
+      v.querySelector(".ant")?.addEventListener("click", () => { fechar(); verFoto(i - 1); });
+      v.querySelector(".prox")?.addEventListener("click", () => { fechar(); verFoto(i + 1); });
+      v.querySelector("#v-baixar").onclick = async (e) => {
+        e.target.disabled = true;
+        try { const r = await drive({ acao: "baixar", id: f.id }); const u = URL.createObjectURL(await r.blob()); const a = document.createElement("a"); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
+        catch (err) { aviso(err.message, "erro"); } finally { e.target.disabled = false; }
+      };
+      v.querySelector("#v-apagar").onclick = () => { fechar(); dialogo(`<h2>Apagar esta foto?</h2><p class="sub">Ela vai para a lixeira do Google Drive, onde fica por 30 dias antes de sumir de vez.</p>`,
+        async () => { await driveJson({ acao: "apagar", id: f.id }); fotos.splice(i, 1); montar(); aviso("Foto apagada."); }); };
+    };
+    $("#mk-add").onclick = () => $("#mk-arq").click();
+    $("#mk-arq").onchange = async (e) => {
+      const arqs = [...e.target.files]; e.target.value = "";
+      if (!arqs.length) return;
+      $("#mk-add").disabled = true;
+      let ok = 0; const falhas = [];
+      for (const [n, a] of arqs.entries()) {
+        $("#mk-envio").textContent = `Enviando ${n + 1} de ${arqs.length}... não feche esta tela.`;
+        try { const fd = new FormData(); fd.append("pasta_id", p.id); fd.append("arquivo", await prepararFoto(a)); await drive(fd); ok++; }
+        catch (err) { falhas.push(`${a.name}: ${err.message}`); }
+      }
+      $("#mk-envio").textContent = "";
+      $("#mk-add").disabled = false;
+      await carregar();
+      if (falhas.length) aviso(`${ok} enviada(s). Não foram: ${falhas.join(" · ")}`, "erro"); else aviso(`${ok} foto(s) enviada(s) para o Drive.`);
+    };
+    const carregar = async () => {
+      try { const r = await driveJson({ acao: "listar", pasta_id: p.id }); fotos = r.fotos; const l = $("#mk-drive"); if (l) { l.href = r.link_pasta; l.style.display = ""; } montar(); }
+      catch (err) { $("#mk-gal").innerHTML = `<div class="vazio">${esc(err.message)}</div>`; }
+    };
+    await carregar();
+    return;
+  }
+
+  // ---------- Pastas de um tema ----------
+  if (mktTema) {
+    const doTema = pastas.filter((p) => p.tema === mktTema && p.nome);
+    const t = TEMAS_MKT.find((x) => x.tema === mktTema) ?? { tema: mktTema, icone: "📁" };
+    area.innerHTML = `<div class="mkt"><button class="limpar" id="mk-volta">← Marketing</button>
+      <div class="cabeca"><div><div class="etapa-texto">Marketing</div><h1>${t.icone} ${esc(t.tema)}</h1></div>
+        <div class="acoes-item"><button class="mini amarelo" id="mk-nova">+ Nova pasta</button></div></div>
+      <div class="temas">${doTema.map((p) => { const n = links.filter((l) => l.pasta_id === p.id).length;
+        return `<button class="tema pasta" data-pasta="${esc(p.id)}"><span><span class="nome">📁 ${esc(p.nome)}</span>${n ? `<br><span class="sec">${n} arquivo(s) da marca</span>` : ""}</span><span>›</span></button>`; }).join("") || '<div class="vazio">Nenhuma pasta ainda.</div>'}</div></div>`;
+    $("#mk-volta").onclick = () => { mktTema = null; telaMarketing(); };
+    area.querySelectorAll("[data-pasta]").forEach((b) => b.onclick = () => { mktPasta = b.dataset.pasta; telaMarketing(); window.scrollTo(0, 0); });
+    $("#mk-nova").onclick = () => dialogo(`<h2>Nova pasta em ${esc(t.tema)}</h2><div class="campo"><label for="d-nome">Nome da pasta</label><input id="d-nome" type="text" placeholder="${mktTema === "Competições" ? "Ex.: Festival de Joinville 2027" : "Ex.: Mostra 2027"}"></div>`,
+      async (f) => { const id = await rpc("criar_pasta_marketing", { p_tema: mktTema, p_nome: f.querySelector("#d-nome").value }); mktPasta = id; await recarregar("Pasta criada."); });
+    return;
+  }
+
+  // ---------- Temas ----------
+  area.innerHTML = `<div class="mkt"><div class="cabeca"><div><div class="etapa-texto">Administrativo</div><h1>Marketing</h1></div></div>
+    ${conexao}
+    <div class="temas">${TEMAS_MKT.map((t) => { const qtd = pastas.filter((p) => p.tema === t.tema && p.nome).length;
+      return `<button class="tema" data-tema="${esc(t.tema)}"><span class="ic">${t.icone}</span><span class="nome">${esc(t.tema)}</span><span class="sec">${qtd ? `${qtd} pasta(s)` : esc(t.desc)}</span></button>`; }).join("")}</div></div>`;
+  ligarConexao();
+  area.querySelectorAll("[data-tema]").forEach((b) => b.onclick = () => {
+    const t = b.dataset.tema, direta = pastas.find((p) => p.tema === t && !p.nome);
+    if (direta && !pastas.some((p) => p.tema === t && p.nome)) { mktTema = t; mktPasta = direta.id; } else mktTema = t;
+    telaMarketing(); window.scrollTo(0, 0);
+  });
+}
+
+const TELAS = { marketing: ["Marketing", telaMarketing], estoque: ["Estoque", telaEstoque], inicio: ["Início", telaInicio], cobrancas: ["Cobranças", telaCobrancas], conciliacao: ["Conciliação", telaConciliacao], alunos: ["Alunos", telaAlunos], turmas: ["Turmas", telaTurmas], chamada: ["Chamada", telaChamada], horaaula: ["Hora aula", telaHoraAula], agenda: ["Agenda", telaAgenda] };
 const gruposAbertos = new Set();
-const permitidas = () => usuario()?.papel === "admin" ? ["inicio", "estoque", "alunos", "turmas", "conciliacao", "cobrancas", "chamada", "horaaula", "agenda"] : ["chamada", "horaaula", "agenda"];
+const permitidas = () => usuario()?.papel === "admin" ? ["inicio", "estoque", "marketing", "alunos", "turmas", "conciliacao", "cobrancas", "chamada", "horaaula", "agenda"] : ["chamada", "horaaula", "agenda"];
 
 async function abrir() {
   const telas = permitidas();
@@ -1149,7 +1358,7 @@ async function abrir() {
   if (celular) gruposAbertos.clear();
   const link = (t, sub) => `<a href="#${t}" class="${t === atual ? "ativo" : ""}${sub ? " subitem" : ""}">${ICONES[t]}<span>${TELAS[t][0]}</span></a>`;
   const GRUPOS = {
-    administrativo: ["Administrativo", ["estoque", "alunos", "turmas"]],
+    administrativo: ["Administrativo", ["estoque", "marketing", "alunos", "turmas"]],
     financeiro: ["Financeiro", ["conciliacao", "cobrancas"]],
     professores: [admin ? "Professores" : "Minhas aulas", ["chamada", "horaaula"]],
   };
