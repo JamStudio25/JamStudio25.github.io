@@ -1145,6 +1145,8 @@ async function abrir() {
   const telas = permitidas();
   const atual = telas.includes(location.hash.slice(1)) ? location.hash.slice(1) : telas[0];
   const admin = usuario().papel === "admin";
+  const celular = matchMedia("(max-width: 760px)").matches;
+  if (celular) gruposAbertos.clear();
   const link = (t, sub) => `<a href="#${t}" class="${t === atual ? "ativo" : ""}${sub ? " subitem" : ""}">${ICONES[t]}<span>${TELAS[t][0]}</span></a>`;
   const GRUPOS = {
     administrativo: ["Administrativo", ["estoque", "alunos", "turmas"]],
@@ -1155,8 +1157,8 @@ async function abrir() {
   const grupo = (g) => {
     const [nome, itens] = GRUPOS[g], vis = itens.filter((t) => telas.includes(t));
     if (!vis.length) return "";
-    const aberto = gruposAbertos.has(g) || vis.includes(atual);
-    return `<a href="#" class="grupo${aberto ? " aberto" : ""}" data-grupo="${g}">${ICONES[g]}<span>${nome}</span><span class="seta">${aberto ? "▴" : "▾"}</span></a>
+    const aberto = gruposAbertos.has(g) || (!celular && vis.includes(atual));
+    return `<a href="#" class="grupo${aberto ? " aberto" : ""}${vis.includes(atual) ? " tem-ativo" : ""}" data-grupo="${g}">${ICONES[g]}<span>${nome}</span><span class="seta">${aberto ? "▴" : "▾"}</span></a>
       <div class="sub${aberto ? "" : " oculto"}" data-sub="${g}">${vis.map((t) => link(t, true)).join("")}</div>`;
   };
   $("#menu").innerHTML = ordem.map((o) => o.startsWith("g:") ? grupo(o.slice(2)) : telas.includes(o) ? link(o) : "").join("")
@@ -1164,6 +1166,7 @@ async function abrir() {
   document.querySelectorAll("#menu [data-grupo]").forEach((a) => a.onclick = (e) => {
     e.preventDefault();
     const g = a.dataset.grupo, aberto = !document.querySelector(`#menu [data-sub="${g}"]`).classList.toggle("oculto");
+    if (celular && aberto) document.querySelectorAll("#menu [data-sub]").forEach((s) => { if (s.dataset.sub !== g) { s.classList.add("oculto"); gruposAbertos.delete(s.dataset.sub); document.querySelector(`#menu [data-grupo="${s.dataset.sub}"]`)?.classList.remove("aberto"); } });
     aberto ? gruposAbertos.add(g) : gruposAbertos.delete(g);
     a.classList.toggle("aberto", aberto); a.querySelector(".seta").textContent = aberto ? "▴" : "▾";
   });
