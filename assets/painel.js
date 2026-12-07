@@ -1226,7 +1226,10 @@ async function telaMarketing() {
 .mkt .foto .tipo{position:absolute;inset:0;display:grid;place-items:center;font-weight:800;font-size:22px;color:var(--azul-escuro)}
 .mkt .conexao{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:12px 16px;border-radius:14px;background:var(--azul-claro);margin-bottom:16px;font-size:14px}
 .mkt .conexao.falta{background:var(--amarelo-claro)}
-.mkt .envio{font-weight:700;color:var(--azul-escuro)}
+mkt .envio{font-weight:700;color:var(--azul-escuro)}
+.mkt .foto .play{position:absolute;inset:0;display:grid;place-items:center;font-size:34px;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.6);pointer-events:none}
+.mkt .foto img.falhou+.play::before{content:"VÍDEO ";font-size:16px;font-weight:800}
+.mkt .foto:has(img.falhou){background:var(--azul-escuro)}
 #mkt-ver{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.92);display:flex;flex-direction:column}
 #mkt-ver .topo-v{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:10px 12px;color:#fff}
 #mkt-ver .topo-v .nome{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1281,7 +1284,7 @@ async function telaMarketing() {
     const linksLogos = !p.pai_id && p.nome === "Logos" ? links.length : 0;
     area.innerHTML = `<div class="mkt"><button class="limpar" id="mk-volta">← ${esc(pai ? pai.nome : "Marketing")}</button>
       <div class="cabeca"><div><div class="etapa-texto">Marketing${caminho.length ? " · " + esc(caminho.join(" / ")) : ""}</div><h1>${icone} ${esc(p.nome)}</h1></div>
-        <div class="acoes-item"><button class="mini" id="mk-ren">Renomear</button><button class="mini" id="mk-nova">+ Nova pasta</button>${st.conectado ? '<a class="mini" id="mk-drive" target="_blank" rel="noopener" style="display:none">Abrir no Drive</a><button class="mini amarelo" id="mk-add">+ Adicionar fotos</button>' : ""}</div></div>
+        <div class="acoes-item"><button class="mini" id="mk-ren">Renomear</button><button class="mini" id="mk-nova">+ Nova pasta</button>${st.conectado ? '<button class="mini" id="mk-trazer">Trazer pasta do Drive</button><a class="mini" id="mk-drive" target="_blank" rel="noopener" style="display:none">Abrir no Drive</a><button class="mini amarelo" id="mk-add">+ Adicionar fotos</button>' : ""}</div></div>
       ${conexao}
       ${linksLogos && st.conectado ? `<div class="conexao falta"><span>As ${linksLogos} logos ainda estão só na pasta antiga do Drive. Copie para a pasta <strong>Fotos JAM / Logos</strong> para ficar tudo junto.</span><button class="mini amarelo" id="mk-imp">Copiar logos para o Drive</button></div>` : ""}
       ${filhas.length ? `<div class="temas" style="margin-bottom:16px">${filhas.map(cartaoPasta).join("")}</div>` : ""}
@@ -1300,13 +1303,19 @@ async function telaMarketing() {
       try { const r = await driveJson({ acao: "importar_logos" }); await recarregar(r.falhas.length ? `${r.copiados} copiada(s). Não foram: ${r.falhas.join(" · ")}` : `Pronto! ${r.copiados} logo(s) copiada(s) para Fotos JAM / Logos.`); }
       catch (err) { aviso(err.message, "erro"); e.target.disabled = false; e.target.textContent = "Copiar logos para o Drive"; }
     });
+   $("#mk-trazer")?.addEventListener("click", () => dialogo(`<h2>Trazer pasta do Drive para ${esc(p.nome)}</h2>
+      <div class="campo"><label for="d-link">Link da pasta no Google Drive do JAM</label><input id="d-link" type="url" placeholder="https://drive.google.com/drive/folders/..."></div>
+      <p class="sub">A pasta e tudo que tem dentro (fotos, vídeos e subpastas) <strong>mudam de lugar</strong> para cá. Não cria cópia e não ocupa espaço a mais. Pode levar 1 minuto.</p>`,
+      async (f) => { const r = await driveJson({ acao: "importar_pasta_drive", pasta_id: p.id, origem: f.querySelector("#d-link").value.trim() }); await recarregar(`Pronto! ${r.arquivos} arquivo(s) e ${r.pastas} pasta(s) vieram de "${r.origem}".`); }));
     $("#mk-ren")?.addEventListener("click", () => dialogo(`<h2>Renomear pasta</h2><div class="campo"><label for="d-nome">Nome</label><input id="d-nome" type="text" value="${esc(p.nome)}"></div>${!p.pai_id ? '<p class="sub">O nome muda aqui e no Google Drive.</p>' : ""}`,
       async (f) => { await rpc("renomear_pasta_marketing", { p_pasta: p.id, p_nome: f.querySelector("#d-nome").value }); if (st.conectado) await driveJson({ acao: "renomear_pasta", pasta_id: p.id }).catch(() => {}); await recarregar("Pasta renomeada."); }));
     if (!st.conectado) return;
     let fotos = [];
     const montar = () => {
       $("#mk-tit").textContent = `${marca.length ? "Outras fotos" : "Fotos"} (${fotos.length})`;
-      $("#mk-gal").innerHTML = fotos.length ? `<div class="galeria">${fotos.map((f, i) => /^image\//.test(f.mimeType ?? "image/")
+      $("#mk-gal").innerHTML = fotos.length ? `<div class="galeria">${fotos.map((f, i) => /^video\//.test(f.mimeType ?? "")
+          ? `<button class="foto" data-i="${i}" aria-label="${esc(f.name)}"><img data-foto="${esc(f.id)}" data-tam="400" alt=""><span class="play">▶</span></button>`
+          : /^image\//.test(f.mimeType ?? "image/")
           ? `<button class="foto${p.tema === "Logos" ? " logo" : ""}" data-i="${i}" aria-label="${esc(f.name)}"><img data-foto="${esc(f.id)}" data-tam="400" alt=""></button>`
           : `<button class="foto logo" data-i="${i}" aria-label="${esc(f.name)}"><span class="tipo">${esc((f.name.split(".").pop() ?? "").toUpperCase())}</span><span class="leg">${esc(f.name)}</span></button>`).join("")}</div>`
         : `<div class="vazio">${filhas.length ? "Nenhuma foto solta aqui. As fotos estão nas pastas acima, ou toque em \"+ Adicionar fotos\"." : "Nenhuma foto ainda. Toque em \"+ Adicionar fotos\"."}</div>`;
@@ -1318,8 +1327,8 @@ async function telaMarketing() {
       const f = fotos[i];
       const v = document.createElement("div"); v.id = "mkt-ver";
       v.innerHTML = `<div class="topo-v"><span class="nome">${esc(f.name)} · ${i + 1} de ${fotos.length}</span>
-        <span class="acoes-item"><button class="mini" id="v-baixar">Baixar</button><button class="mini" id="v-apagar">Apagar</button><button class="mini amarelo" id="v-fechar">Fechar ✕</button></span></div>
-        <div class="palco">${/^image\//.test(f.mimeType ?? "image/") ? `<img data-foto="${esc(f.id)}" data-tam="1600" alt="${esc(f.name)}">` : `<p style="color:#fff;font-size:18px;text-align:center">Arquivo ${esc((f.name.split(".").pop() ?? "").toUpperCase())}<br><small>Toque em Baixar para abrir no computador.</small></p>`}
+        <span class="acoes-item">{/^video\//.test(f.mimeType ?? "") ? "" : '<button class="mini" id="v-baixar">Baixar</button>'}<button class="mini" id="v-apagar">Apagar</button><button class="mini amarelo" id="v-fechar">Fechar ✕</button></span></div>
+        <div class="palco">${/^video\//.test(f.mimeType ?? "") ? `<div style="text-align:center"><img data-foto="${esc(f.id)}" data-tam="1600" alt="${esc(f.name)}" style="max-height:70vh"><br><a class="mini amarelo" href="${esc(f.webViewLink ?? "#")}" target="_blank" rel="noopener" style="margin-top:12px;display:inline-block">▶ Assistir no Drive</a></div>` : /^image\//.test(f.mimeType ?? "image/") ? `<img data-foto="${esc(f.id)}" data-tam="1600" alt="${esc(f.name)}">` : `<p style="color:#fff;font-size:18px;text-align:center">Arquivo ${esc((f.name.split(".").pop() ?? "").toUpperCase())}<br><small>Toque em Baixar para abrir no computador.</small></p>`}
         ${i > 0 ? '<button class="nav ant" aria-label="Anterior">‹</button>' : ""}${i < fotos.length - 1 ? '<button class="nav prox" aria-label="Próxima">›</button>' : ""}</div>`;
       document.body.append(v);
       if (v.querySelector("img")) carregarMini(v.querySelector("img"));
@@ -1329,7 +1338,7 @@ async function telaMarketing() {
       v.querySelector("#v-fechar").onclick = fechar;
       v.querySelector(".ant")?.addEventListener("click", () => { fechar(); verFoto(i - 1); });
       v.querySelector(".prox")?.addEventListener("click", () => { fechar(); verFoto(i + 1); });
-      v.querySelector("#v-baixar").onclick = async (e) => {
+      if (v.querySelector("#v-baixar")) v.querySelector("#v-baixar").onclick = async (e) => {
         e.target.disabled = true;
         try { const r = await drive({ acao: "baixar", id: f.id }); const u = URL.createObjectURL(await r.blob()); const a = document.createElement("a"); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
         catch (err) { aviso(err.message, "erro"); } finally { e.target.disabled = false; }
