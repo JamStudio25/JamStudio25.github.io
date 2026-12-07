@@ -24,6 +24,7 @@ const ICONES = {
   agenda: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="8" cy="15" r="1"/><circle cx="12" cy="15" r="1"/><circle cx="16" cy="15" r="1"/></svg>',
   professores: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="3.5"/><path d="M5 21c.8-4 3.6-6.5 7-6.5s6.2 2.5 7 6.5"/></svg>',
   horaaula: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  estoque: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/></svg>',
   conciliacao: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 21h18"/></svg>',
   chamada: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v3h6V3M9 12l2 2 4-4"/></svg>',
 };
@@ -990,9 +991,153 @@ async function telaConciliacao() {
   });
 }
 
-const TELAS = { inicio: ["Início", telaInicio], cobrancas: ["Cobranças", telaCobrancas], conciliacao: ["Conciliação", telaConciliacao], alunos: ["Alunos", telaAlunos], turmas: ["Turmas", telaTurmas], chamada: ["Chamada", telaChamada], horaaula: ["Hora aula", telaHoraAula], agenda: ["Agenda", telaAgenda] };
+// ---------------------------------------------------------------------
+// ESTOQUE (admin) — produtos do JAM, baixas de venda e brinde
+// ---------------------------------------------------------------------
+let produtoAberto = null;
+const nomeProduto = (p) => p.variante ? `${p.nome} ${p.variante}` : p.nome;
+const centavosDe = (txt) => Math.round(Number(String(txt ?? "").replace(/\s|R\$/g, "").replace(/\./g, "").replace(",", ".")) * 100);
+const paraCampo = (c) => (Number(c) / 100).toFixed(2).replace(".", ",");
+
+async function telaEstoque() {
+  if (!document.getElementById("css-est")) document.head.insertAdjacentHTML("beforeend", `<style id="css-est">
+.est .prods{display:grid;gap:8px}
+.est .prod{display:grid;grid-template-columns:minmax(0,1fr) auto auto 18px;gap:14px;align-items:center;padding:14px 16px;border:1px solid var(--borda);border-radius:12px;background:var(--branco);cursor:pointer;font:inherit;color:inherit;text-align:left;width:100%}
+.est .prod:hover{border-color:var(--azul)}.est .prod .nome{font-weight:700;font-size:16px}.est .prod .preco{font-size:13px;color:var(--texto-suave)}
+.est .qtd{min-width:64px;text-align:center;font-weight:800;font-size:20px;padding:4px 10px;border-radius:10px;background:var(--azul-claro);color:var(--azul-escuro)}
+.est .qtd.zero{background:var(--erro-claro);color:var(--erro)}
+.est .grupo{border:1px solid var(--borda);border-radius:14px;padding:12px;background:var(--fundo)}
+.est .grupo>.tit{display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:17px;margin:2px 4px 10px}
+.est .tamanhos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.est .tam{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px;border:1px solid var(--borda);border-radius:12px;background:var(--branco);cursor:pointer;font:inherit;color:inherit;width:100%}
+.est .tam:hover{border-color:var(--azul)}.est .tam .nome{font-weight:800;font-size:18px}
+.est .grande{font-size:44px;font-weight:800;line-height:1}
+.est .tipo-op{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.est .tipo-op label{display:flex;gap:8px;align-items:center;justify-content:center;padding:12px;border:2px solid var(--borda);border-radius:12px;font-weight:700;cursor:pointer}
+#dialogo-form input[type=number]{width:100%;padding:12px 14px;border:1px solid var(--borda);border-radius:12px;font:inherit;font-size:16px;background:var(--branco)}
+.est .tipo-op input{accent-color:var(--azul)}.est .tipo-op label:has(input:checked){border-color:var(--azul);background:var(--azul-claro)}
+</style>`);
+  const [prods, movs] = await Promise.all([
+    ler("produtos", "ativo=eq.true&order=ordem,nome"),
+    ler("movimentos_estoque", "order=data.desc,criado_em.desc"),
+  ]);
+  const hoje = hojeISO(), mesIni = hoje.slice(0, 8) + "01";
+  const resumo = (lista) => ({
+    vendidos: lista.filter((m) => m.tipo === "venda").reduce((s, m) => s - m.quantidade, 0),
+    valor: lista.filter((m) => m.tipo === "venda").reduce((s, m) => s + m.valor_total_centavos, 0),
+    brindes: lista.filter((m) => m.tipo === "brinde").reduce((s, m) => s - m.quantidade, 0),
+  });
+  const recarregar = async (msg) => { await telaEstoque(); if (msg) aviso(msg); };
+
+  if (produtoAberto && !prods.some((p) => p.id === produtoAberto)) produtoAberto = null;
+
+  // ---------- Detalhe do produto ----------
+  if (produtoAberto) {
+    const p = prods.find((x) => x.id === produtoAberto);
+    const mv = movs.filter((m) => m.produto_id === p.id);
+    const total = resumo(mv), mes = resumo(mv.filter((m) => m.data >= mesIni));
+    const TIPO = { venda: "Venda", brinde: "Brinde", ajuste: "Ajuste de contagem" };
+    area.innerHTML = `<div class="est"><button class="limpar" id="es-volta">← Todos os produtos</button>
+      <div class="cabeca"><div><div class="etapa-texto">Estoque</div><h1>${esc(nomeProduto(p))}</h1></div>
+        <div class="acoes-item"><button class="mini" id="es-preco">Preço: ${reais(p.preco_centavos)} ✎</button><button class="mini" id="es-ajuste">Ajustar quantidade</button></div></div>
+      <div class="numeros">
+        <div class="numero destaque"><div class="rot">Em estoque</div><div class="val grande">${p.quantidade}</div></div>
+        <div class="numero"><div class="rot">Vendidos neste mês</div><div class="val">${mes.vendidos}</div><div class="rot">${reais(mes.valor)}</div></div>
+        <div class="numero"><div class="rot">Brindes neste mês</div><div class="val">${mes.brindes}</div></div>
+      </div>
+      <button class="botao principal" id="es-baixa" style="width:100%;margin-bottom:16px">Dar baixa (venda ou brinde)</button>
+      <div class="cartao"><h2>Conciliação do produto</h2>
+        <div class="lista">
+          <div class="item"><div><div class="prin">Vendidos</div><div class="sec">desde o início</div></div><div class="val">${total.vendidos} un. · ${reais(total.valor)}</div></div>
+          <div class="item"><div><div class="prin">Brindes</div><div class="sec">desde o início</div></div><div class="val">${total.brindes} un.</div></div>
+          <div class="item"><div><div class="prin">Total que saiu</div><div class="sec">vendas + brindes</div></div><div class="val">${total.vendidos + total.brindes} un.</div></div>
+          <div class="item"><div><div class="prin">Em estoque agora</div></div><div class="val">${p.quantidade} un.</div></div>
+        </div></div>
+      <div class="cartao"><h2>Histórico</h2>
+        <div class="lista">${mv.map((m) => `<div class="item"><div>
+            <div class="prin">${TIPO[m.tipo]}${m.tipo === "brinde" ? ' <span class="chip amarelo">grátis</span>' : ""} · ${Math.abs(m.quantidade)} un.${m.tipo === "ajuste" ? (m.quantidade > 0 ? " a mais" : " a menos") : ""}</div>
+            <div class="sec">${dataBR(m.data)}${m.tipo === "venda" ? ` · ${reais(m.valor_unit_centavos)} cada` : ""}${m.observacao ? " · " + esc(m.observacao) : ""}</div></div>
+            <div class="val">${m.tipo === "venda" ? reais(m.valor_total_centavos) : ""}</div>
+            <button class="mini" data-desfazer="${esc(m.id)}">Desfazer</button></div>`).join("") || '<div class="vazio">Nenhuma movimentação ainda.</div>'}</div></div></div>`;
+
+    $("#es-volta").onclick = () => { produtoAberto = null; telaEstoque(); };
+    $("#es-baixa").onclick = () => {
+      dialogo(`<div class="est"><h2>Dar baixa · ${esc(nomeProduto(p))}</h2><p class="sub">Em estoque: ${p.quantidade}</p>
+        <div class="tipo-op"><label><input type="radio" name="tipo" value="venda" checked> Venda</label><label><input type="radio" name="tipo" value="brinde"> Brinde (grátis)</label></div>
+        <div class="campo"><label for="d-qtd">Quantidade</label><input id="d-qtd" type="number" min="1" step="1" value="1" inputmode="numeric"></div>
+        <div class="campo" id="d-valor-c"><label for="d-valor">Valor de cada um (R$)</label><input id="d-valor" type="text" inputmode="decimal" value="${paraCampo(p.preco_centavos)}">
+          <small class="sec">Valor padrão: ${reais(p.preco_centavos)}. Mude aqui se teve desconto.</small></div>
+        <div class="campo"><label for="d-data">Data</label><input id="d-data" type="date" value="${hoje}"></div>
+        <div class="campo"><label for="d-obs">Observação (opcional)</label><input id="d-obs" type="text" placeholder="Ex.: vendido na mostra"></div>
+        <p class="sub" id="d-total"></p></div>`,
+        async (f) => {
+          const tipo = f.querySelector("input[name=tipo]:checked").value, qtd = Number(f.querySelector("#d-qtd").value);
+          const unit = centavosDe(f.querySelector("#d-valor").value);
+          if (!Number.isInteger(qtd) || qtd < 1) throw new Error("Informe a quantidade (1 ou mais).");
+          if (tipo === "venda" && !Number.isFinite(unit)) throw new Error("Informe um valor válido.");
+          const r = await rpc("baixa_estoque", { p_produto: p.id, p_tipo: tipo, p_quantidade: qtd, p_valor_unit: tipo === "venda" ? unit : 0,
+            p_data: f.querySelector("#d-data").value || hoje, p_obs: f.querySelector("#d-obs").value });
+          await recarregar(tipo === "venda" ? `Venda registrada: ${qtd} un., ${reais(r.total_centavos)}. Restam ${r.quantidade}.` : `Brinde registrado: ${qtd} un. Restam ${r.quantidade}.`);
+        });
+      const f = $("#dialogo-form");
+      const atualiza = () => {
+        const tipo = f.querySelector("input[name=tipo]:checked").value, qtd = Number(f.querySelector("#d-qtd").value) || 0;
+        f.querySelector("#d-valor-c").style.display = tipo === "venda" ? "" : "none";
+        const unit = centavosDe(f.querySelector("#d-valor").value);
+        f.querySelector("#d-total").innerHTML = tipo === "venda" && Number.isFinite(unit) ? `Total da venda: <strong>${reais(unit * qtd)}</strong>` : "Brinde: sai do estoque sem valor.";
+      };
+      f.querySelectorAll("input").forEach((i) => i.addEventListener("input", atualiza));
+      atualiza();
+    };
+    $("#es-ajuste").onclick = () => dialogo(`<h2>Ajustar quantidade · ${esc(nomeProduto(p))}</h2>
+      <p class="sub">Use quando contar o estoque ou quando chegar produto novo. Coloque quantos tem agora.</p>
+      <div class="campo"><label for="d-qtd">Quantidade em estoque</label><input id="d-qtd" type="number" min="0" step="1" value="${p.quantidade}" inputmode="numeric"></div>
+      <div class="campo"><label for="d-obs">Motivo (opcional)</label><input id="d-obs" type="text" placeholder="Ex.: contagem de dezembro, chegou pedido novo"></div>`,
+      async (f) => {
+        const q = Number(f.querySelector("#d-qtd").value);
+        if (!Number.isInteger(q) || q < 0) throw new Error("Informe um número inteiro, de 0 para cima.");
+        await rpc("ajustar_estoque", { p_produto: p.id, p_quantidade: q, p_obs: f.querySelector("#d-obs").value });
+        await recarregar(`Quantidade atualizada: ${q}.`);
+      });
+    $("#es-preco").onclick = () => dialogo(`<h2>Preço · ${esc(nomeProduto(p))}</h2>
+      <p class="sub">Valor padrão que aparece ao registrar uma venda.</p>
+      <div class="campo"><label for="d-valor">Preço (R$)</label><input id="d-valor" type="text" inputmode="decimal" value="${paraCampo(p.preco_centavos)}"></div>
+      ${p.variante ? `<label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="d-todos" checked style="width:20px;height:20px"> Usar esse preço em todos os tamanhos de ${esc(p.nome)}</label>` : ""}`,
+      async (f) => {
+        const v = centavosDe(f.querySelector("#d-valor").value);
+        if (!Number.isFinite(v) || v < 0) throw new Error("Informe um valor válido.");
+        const alvos = f.querySelector("#d-todos")?.checked ? prods.filter((x) => x.nome === p.nome) : [p];
+        await Promise.all(alvos.map((x) => rpc("editar_preco_produto", { p_produto: x.id, p_preco: v })));
+        await recarregar(`Preço atualizado: ${reais(v)}.`);
+      });
+    area.querySelectorAll("[data-desfazer]").forEach((b) => b.onclick = () => dialogo(`<h2>Desfazer lançamento?</h2>
+      <p class="sub">A quantidade volta para o estoque como estava antes desse lançamento.</p>`,
+      async () => { await rpc("desfazer_movimento_estoque", { p_movimento: b.dataset.desfazer }); await recarregar("Lançamento desfeito."); }));
+    return;
+  }
+
+  // ---------- Lista de produtos ----------
+  const geral = resumo(movs.filter((m) => m.data >= mesIni));
+  const grupos = [];
+  prods.forEach((p) => { const g = grupos.find((x) => x.nome === p.nome); g ? g.itens.push(p) : grupos.push({ nome: p.nome, itens: [p] }); });
+  const qtdTag = (q) => `<span class="qtd${q <= 0 ? " zero" : ""}">${q}</span>`;
+  area.innerHTML = `<div class="est"><div class="cabeca"><div><div class="etapa-texto">Produtos do JAM</div><h1>Estoque</h1></div></div>
+    <div class="numeros">
+      <div class="numero destaque"><div class="rot">Itens em estoque</div><div class="val">${prods.reduce((s, p) => s + Math.max(0, p.quantidade), 0)}</div></div>
+      <div class="numero"><div class="rot">Vendidos neste mês</div><div class="val">${geral.vendidos}</div><div class="rot">${reais(geral.valor)}</div></div>
+      <div class="numero"><div class="rot">Brindes neste mês</div><div class="val">${geral.brindes}</div></div>
+    </div>
+    <p class="sub">Toque num produto para dar baixa (venda ou brinde), ajustar a quantidade ou mudar o preço.</p>
+    <div class="prods">${grupos.map((g) => g.itens.length > 1 || g.itens[0].variante
+      ? `<div class="grupo"><div class="tit"><span>${esc(g.nome)}</span>${qtdTag(g.itens.reduce((s, p) => s + p.quantidade, 0))}</div>
+          <div class="tamanhos">${g.itens.map((p) => `<button class="tam" data-prod="${esc(p.id)}"><span><span class="nome">${esc(p.variante)}</span><br><span class="sec">${reais(p.preco_centavos)}</span></span>${qtdTag(p.quantidade)}</button>`).join("")}</div></div>`
+      : `<button class="prod" data-prod="${esc(g.itens[0].id)}"><span class="nome">${esc(g.nome)}</span><span class="preco">${reais(g.itens[0].preco_centavos)}</span>${qtdTag(g.itens[0].quantidade)}<span>›</span></button>`).join("")}</div></div>`;
+  area.querySelectorAll("[data-prod]").forEach((b) => b.onclick = () => { produtoAberto = b.dataset.prod; telaEstoque(); window.scrollTo(0, 0); });
+}
+
+const TELAS = { estoque: ["Estoque", telaEstoque], inicio: ["Início", telaInicio], cobrancas: ["Cobranças", telaCobrancas], conciliacao: ["Conciliação", telaConciliacao], alunos: ["Alunos", telaAlunos], turmas: ["Turmas", telaTurmas], chamada: ["Chamada", telaChamada], horaaula: ["Hora aula", telaHoraAula], agenda: ["Agenda", telaAgenda] };
 let grupoAberto = false;
-const permitidas = () => usuario()?.papel === "admin" ? ["inicio", "cobrancas", "conciliacao", "alunos", "turmas", "chamada", "horaaula", "agenda"] : ["chamada", "horaaula", "agenda"];
+const permitidas = () => usuario()?.papel === "admin" ? ["inicio", "cobrancas", "conciliacao", "estoque", "alunos", "turmas", "chamada", "horaaula", "agenda"] : ["chamada", "horaaula", "agenda"];
 
 async function abrir() {
   const telas = permitidas();
