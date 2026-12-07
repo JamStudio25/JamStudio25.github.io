@@ -1038,6 +1038,11 @@ async function telaEstoque() {
 .est .tipo-op{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
 .est .tipo-op label{display:flex;gap:8px;align-items:center;justify-content:center;padding:12px;border:2px solid var(--borda);border-radius:12px;font-weight:700;cursor:pointer}
 #dialogo-form input[type=number]{width:100%;padding:12px 14px;border:1px solid var(--borda);border-radius:12px;font:inherit;font-size:16px;background:var(--branco)}
+.est .tams-op{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:12px}
+.est .tam-op{display:flex;align-items:center;gap:8px;padding:8px 10px;border:2px solid var(--borda);border-radius:12px;cursor:pointer}
+.est .tam-op:has(input:checked){border-color:var(--azul);background:var(--azul-claro)}.est .tam-op .nome{font-weight:800;min-width:26px}
+.est .tam-op input[type=checkbox]{width:20px;height:20px;accent-color:var(--azul)}
+#dialogo-form .est .tam-op input[type=number]{width:64px;padding:6px 8px;margin-left:auto}
 .est .tipo-op input{accent-color:var(--azul)}.est .tipo-op label:has(input:checked){border-color:var(--azul);background:var(--azul-claro)}
 </style>`);
   const [prods, movs] = await Promise.all([
@@ -1054,6 +1059,88 @@ async function telaEstoque() {
 
   if (produtoAberto && !prods.some((p) => p.id === produtoAberto)) produtoAberto = null;
 
+  // ---------- Novo produto / editar produto ----------
+  const TAMS = ["12", "14", "16", "PP", "P", "M", "G", "GG", "XG"];
+  const ordemTam = (t) => { const i = TAMS.indexOf(t); return i < 0 ? 99 : i; };
+  const extras = (txt) => String(txt ?? "").split(/[,;\s]+/).map((t) => t.trim().toUpperCase()).filter(Boolean);
+  const novoProduto = () => {
+    dialogo(`<div class="est"><h2>Novo produto</h2>
+      <div class="campo"><label for="d-nome">Nome do produto</label><input id="d-nome" type="text" placeholder="Ex.: Moletom, Adesivo, Meia"></div>
+      <div class="tipo-op"><label><input type="radio" name="tipo" value="tam" checked> Com tamanhos</label><label><input type="radio" name="tipo" value="unica"> Peça única</label></div>
+      <div id="d-tams"><p class="sub" style="margin-top:0">Marque os tamanhos que vai ter e, se já tiver peças, coloque quantas de cada.</p>
+        <div class="tams-op">${TAMS.map((t) => `<label class="tam-op"><input type="checkbox" value="${t}"><span class="nome">${t}</span><input type="number" min="0" step="1" value="0" inputmode="numeric" aria-label="Quantidade ${t}"></label>`).join("")}</div>
+        <div class="campo"><label for="d-outros">Outros tamanhos (opcional)</label><input id="d-outros" type="text" placeholder="Ex.: 10, XGG"><small class="sec">Separe por vírgula. Entram com quantidade 0.</small></div></div>
+      <div class="campo" id="d-unica" style="display:none"><label for="d-qtd">Quantidade que tem agora</label><input id="d-qtd" type="number" min="0" step="1" value="0" inputmode="numeric"></div>
+      <div class="campo"><label for="d-valor">Preço de venda (R$)</label><input id="d-valor" type="text" inputmode="decimal" value="10,00"></div></div>`,
+      async (f) => {
+        const nome = f.querySelector("#d-nome").value.trim(), preco = centavosDe(f.querySelector("#d-valor").value);
+        if (!nome) throw new Error("Dê um nome para o produto.");
+        if (!Number.isFinite(preco) || preco < 0) throw new Error("Informe um preço válido.");
+        let itens;
+        if (f.querySelector("input[name=tipo]:checked").value === "unica") {
+          const q = Number(f.querySelector("#d-qtd").value);
+          if (!Number.isInteger(q) || q < 0) throw new Error("Informe a quantidade (0 ou mais).");
+          itens = [{ variante: null, quantidade: q }];
+        } else {
+          itens = [...f.querySelectorAll(".tam-op")].filter((l) => l.querySelector("input[type=checkbox]").checked)
+            .map((l) => ({ variante: l.querySelector("input[type=checkbox]").value, quantidade: Number(l.querySelector("input[type=number]").value) || 0 }));
+          extras(f.querySelector("#d-outros").value).forEach((t) => { if (!itens.some((i) => i.variante === t)) itens.push({ variante: t, quantidade: 0 }); });
+          if (!itens.length) throw new Error("Marque pelo menos um tamanho (ou escolha Peça única).");
+        }
+        await rpc("criar_produto", { p_nome: nome, p_preco: preco, p_itens: itens });
+        await recarregar(`${nome} cadastrado no estoque.`);
+      });
+    const f = $("#dialogo-form");
+    const troca = () => { const u = f.querySelector("input[name=tipo]:checked").value === "unica"; f.querySelector("#d-tams").style.display = u ? "none" : ""; f.querySelector("#d-unica").style.display = u ? "" : "none"; };
+    f.querySelectorAll("input[name=tipo]").forEach((i) => i.addEventListener("change", troca));
+    f.querySelectorAll(".tam-op input[type=number]").forEach((i) => i.addEventListener("input", () => { if (Number(i.value) > 0) i.closest(".tam-op").querySelector("input[type=checkbox]").checked = true; }));
+  };
+  const editarProduto = (nome) => {
+    const itens = prods.filter((x) => x.nome === nome);
+    const comTam = itens.some((x) => x.variante);
+    const precos = [...new Set(itens.map((x) => x.preco_centavos))];
+    const atuais = itens.map((x) => x.variante);
+    const opcoes = [...new Set([...atuais, ...TAMS])].sort((a, b) => ordemTam(a) - ordemTam(b));
+    dialogo(`<div class="est"><h2>Editar ${esc(nome)}</h2>
+      <div class="campo"><label for="d-nome">Nome do produto</label><input id="d-nome" type="text" value="${esc(nome)}"></div>
+      <div class="campo"><label for="d-valor">Preço de venda (R$)</label><input id="d-valor" type="text" inputmode="decimal" value="${precos.length === 1 ? paraCampo(precos[0]) : ""}" placeholder="${precos.length > 1 ? "Cada tamanho com seu preço (deixe vazio para manter)" : ""}">
+        ${comTam ? '<small class="sec">Vale para todos os tamanhos.</small>' : ""}</div>
+      ${comTam ? `<p style="font-weight:700;margin:8px 0">Tamanhos</p><p class="sub" style="margin-top:0">Desmarque para tirar um tamanho da lista; marque para incluir.</p>
+        <div class="tams-op">${opcoes.map((t) => { const p = itens.find((x) => x.variante === t); return `<label class="tam-op"><input type="checkbox" value="${esc(t)}"${p ? " checked" : ""}><span class="nome">${esc(t)}</span><span class="sec">${p ? `${p.quantidade} un.` : "novo"}</span></label>`; }).join("")}</div>
+        <div class="campo"><label for="d-outros">Outros tamanhos (opcional)</label><input id="d-outros" type="text" placeholder="Ex.: 10, XGG"></div>
+        <p class="sub" id="d-alerta"></p>` : '<p class="sub">Peça única (sem tamanhos).</p>'}
+      <button type="button" class="limpar" id="d-excluir" style="color:var(--erro)">Excluir produto</button></div>`,
+      async (f) => {
+        const novo = f.querySelector("#d-nome").value.trim(), txt = f.querySelector("#d-valor").value.trim();
+        const preco = txt ? centavosDe(txt) : null;
+        if (!novo) throw new Error("Dê um nome para o produto.");
+        if (preco !== null && (!Number.isFinite(preco) || preco < 0)) throw new Error("Informe um preço válido.");
+        let adicionar = [], remover = [];
+        if (comTam) {
+          const marcados = [...f.querySelectorAll(".tam-op input:checked")].map((i) => i.value);
+          extras(f.querySelector("#d-outros").value).forEach((t) => { if (!marcados.includes(t)) marcados.push(t); });
+          adicionar = marcados.filter((t) => !atuais.includes(t));
+          remover = atuais.filter((t) => !marcados.includes(t));
+        }
+        await rpc("editar_produto", { p_nome: nome, p_novo_nome: novo, p_preco: preco, p_adicionar: adicionar, p_remover: remover });
+        await recarregar("Produto atualizado.");
+      });
+    const f = $("#dialogo-form");
+    const alerta = () => {
+      const a = f.querySelector("#d-alerta"); if (!a) return;
+      const saindo = itens.filter((x) => x.quantidade > 0 && !f.querySelector(`.tam-op input[value="${CSS.escape(x.variante)}"]`).checked);
+      a.innerHTML = saindo.length ? `⚠️ ${saindo.map((x) => `${esc(x.variante)} ainda tem ${x.quantidade} un.`).join(" · ")} Se tirar, ele some da lista (o histórico fica guardado).` : "";
+    };
+    f.querySelectorAll(".tam-op input").forEach((i) => i.addEventListener("change", alerta));
+    f.querySelector("#d-excluir").onclick = () => {
+      $("#dialogo").close();
+      const qtd = itens.reduce((s, x) => s + x.quantidade, 0);
+      dialogo(`<h2>Excluir ${esc(nome)}?</h2><p class="sub">O produto sai da lista do estoque${qtd > 0 ? ` (ainda tem ${qtd} un.)` : ""}. O histórico de vendas e brindes continua guardado.</p>`,
+        async () => { await rpc("excluir_produto", { p_nome: nome }); produtoAberto = null; await recarregar(`${nome} saiu do estoque.`); });
+    };
+  };
+
+
   // ---------- Detalhe do produto ----------
   if (produtoAberto) {
     const p = prods.find((x) => x.id === produtoAberto);
@@ -1062,7 +1149,7 @@ async function telaEstoque() {
     const TIPO = { venda: "Venda", brinde: "Brinde", ajuste: "Ajuste de contagem" };
     area.innerHTML = `<div class="est"><button class="limpar" id="es-volta">← Todos os produtos</button>
       <div class="cabeca"><div><div class="etapa-texto">Estoque</div><h1>${esc(nomeProduto(p))}</h1></div>
-        <div class="acoes-item"><button class="mini" id="es-preco">Preço: ${reais(p.preco_centavos)} ✎</button><button class="mini" id="es-ajuste">Ajustar quantidade</button></div></div>
+        <div class="acoes-item"><button class="mini" id="es-preco">Preço: ${reais(p.preco_centavos)} ✎</button><button class="mini" id="es-ajuste">Ajustar quantidade</button><button class="mini" id="es-editar">Editar produto</button></div></div>
       <div class="numeros">
         <div class="numero destaque"><div class="rot">Em estoque</div><div class="val grande">${p.quantidade}</div></div>
         <div class="numero"><div class="rot">Vendidos neste mês</div><div class="val">${mes.vendidos}</div><div class="rot">${reais(mes.valor)}</div></div>
@@ -1084,6 +1171,7 @@ async function telaEstoque() {
             <button class="mini" data-desfazer="${esc(m.id)}">Desfazer</button></div>`).join("") || '<div class="vazio">Nenhuma movimentação ainda.</div>'}</div></div></div>`;
 
     $("#es-volta").onclick = () => { produtoAberto = null; telaEstoque(); };
+    $("#es-editar").onclick = () => editarProduto(p.nome);
     $("#es-baixa").onclick = () => {
       dialogo(`<div class="est"><h2>Dar baixa · ${esc(nomeProduto(p))}</h2><p class="sub">Em estoque: ${p.quantidade}</p>
         <div class="tipo-op"><label><input type="radio" name="tipo" value="venda" checked> Venda</label><label><input type="radio" name="tipo" value="brinde"> Brinde (grátis)</label></div>
@@ -1144,18 +1232,20 @@ async function telaEstoque() {
   const grupos = [];
   prods.forEach((p) => { const g = grupos.find((x) => x.nome === p.nome); g ? g.itens.push(p) : grupos.push({ nome: p.nome, itens: [p] }); });
   const qtdTag = (q) => `<span class="qtd${q <= 0 ? " zero" : ""}">${q}</span>`;
-  area.innerHTML = `<div class="est"><div class="cabeca"><div><div class="etapa-texto">Produtos do JAM</div><h1>Estoque</h1></div></div>
+  area.innerHTML = `<div class="est"><div class="cabeca"><div><div class="etapa-texto">Produtos do JAM</div><h1>Estoque</h1></div><button class="mini amarelo" id="es-novo">+ Novo produto</button></div>
     <div class="numeros">
       <div class="numero destaque"><div class="rot">Itens em estoque</div><div class="val">${prods.reduce((s, p) => s + Math.max(0, p.quantidade), 0)}</div></div>
       <div class="numero"><div class="rot">Vendidos neste mês</div><div class="val">${geral.vendidos}</div><div class="rot">${reais(geral.valor)}</div></div>
       <div class="numero"><div class="rot">Brindes neste mês</div><div class="val">${geral.brindes}</div></div>
     </div>
-    <p class="sub">Toque num produto para dar baixa (venda ou brinde), ajustar a quantidade ou mudar o preço.</p>
+    <p class="sub">Toque num produto para dar baixa (venda ou brinde), ajustar a quantidade ou mudar o preço. Para mudar nome ou tamanhos, use "Editar".</p>
     <div class="prods">${grupos.map((g) => g.itens.length > 1 || g.itens[0].variante
-      ? `<div class="grupo"><div class="tit"><span>${esc(g.nome)}</span>${qtdTag(g.itens.reduce((s, p) => s + p.quantidade, 0))}</div>
+      ? `<div class="grupo"><div class="tit"><span>${esc(g.nome)} <button class="mini" data-editar="${esc(g.nome)}">Editar</button></span>${qtdTag(g.itens.reduce((s, p) => s + p.quantidade, 0))}</div>
           <div class="tamanhos">${g.itens.map((p) => `<button class="tam" data-prod="${esc(p.id)}"><span><span class="nome">${esc(p.variante)}</span><br><span class="sec">${reais(p.preco_centavos)}</span></span>${qtdTag(p.quantidade)}</button>`).join("")}</div></div>`
       : `<button class="prod" data-prod="${esc(g.itens[0].id)}"><span class="nome">${esc(g.nome)}</span><span class="preco">${reais(g.itens[0].preco_centavos)}</span>${qtdTag(g.itens[0].quantidade)}<span>›</span></button>`).join("")}</div></div>`;
   area.querySelectorAll("[data-prod]").forEach((b) => b.onclick = () => { produtoAberto = b.dataset.prod; telaEstoque(); window.scrollTo(0, 0); });
+  area.querySelectorAll("[data-editar]").forEach((b) => b.onclick = () => editarProduto(b.dataset.editar));
+  $("#es-novo").onclick = novoProduto;
 }
 
 // ---------------------------------------------------------------------
