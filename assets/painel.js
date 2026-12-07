@@ -22,6 +22,8 @@ const ICONES = {
   alunos: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.6c2 .7 3.2 2.6 3.5 5.4"/></svg>',
   turmas: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M7 13h4M7 17h7"/></svg>',
   agenda: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="8" cy="15" r="1"/><circle cx="12" cy="15" r="1"/><circle cx="16" cy="15" r="1"/></svg>',
+  administrativo: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/></svg>',
+  financeiro: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.6-.6-3-1.6M12 6.5v11"/></svg>',
   professores: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="3.5"/><path d="M5 21c.8-4 3.6-6.5 7-6.5s6.2 2.5 7 6.5"/></svg>',
   horaaula: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   estoque: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/></svg>',
@@ -1136,24 +1138,36 @@ async function telaEstoque() {
 }
 
 const TELAS = { estoque: ["Estoque", telaEstoque], inicio: ["Início", telaInicio], cobrancas: ["Cobranças", telaCobrancas], conciliacao: ["Conciliação", telaConciliacao], alunos: ["Alunos", telaAlunos], turmas: ["Turmas", telaTurmas], chamada: ["Chamada", telaChamada], horaaula: ["Hora aula", telaHoraAula], agenda: ["Agenda", telaAgenda] };
-let grupoAberto = false;
-const permitidas = () => usuario()?.papel === "admin" ? ["inicio", "cobrancas", "conciliacao", "estoque", "alunos", "turmas", "chamada", "horaaula", "agenda"] : ["chamada", "horaaula", "agenda"];
+const gruposAbertos = new Set();
+const permitidas = () => usuario()?.papel === "admin" ? ["inicio", "estoque", "alunos", "turmas", "conciliacao", "cobrancas", "chamada", "horaaula", "agenda"] : ["chamada", "horaaula", "agenda"];
 
 async function abrir() {
   const telas = permitidas();
   const atual = telas.includes(location.hash.slice(1)) ? location.hash.slice(1) : telas[0];
+  const admin = usuario().papel === "admin";
   const link = (t, sub) => `<a href="#${t}" class="${t === atual ? "ativo" : ""}${sub ? " subitem" : ""}">${ICONES[t]}<span>${TELAS[t][0]}</span></a>`;
-  const grupoProf = ["chamada", "horaaula"].filter((t) => telas.includes(t));
-  const usaGrupo = grupoProf.length > 1;
-  const aberto = usaGrupo && (grupoAberto || grupoProf.includes(atual));
-  $("#menu").innerHTML = telas.filter((t) => !(usaGrupo && grupoProf.includes(t) && t !== grupoProf[0])).map((t) => usaGrupo && t === grupoProf[0]
-      ? `<a href="#" class="grupo${aberto ? " aberto" : ""}" id="m-prof">${ICONES.professores}<span>${usuario().papel === "admin" ? "Professores" : "Minhas aulas"}</span><span class="seta">${aberto ? "▴" : "▾"}</span></a>
-         <div class="sub${aberto ? "" : " oculto"}" id="m-prof-sub">${grupoProf.map((g) => link(g, true)).join("")}</div>`
-      : link(t)).join("")
+  const GRUPOS = {
+    administrativo: ["Administrativo", ["estoque", "alunos", "turmas"]],
+    financeiro: ["Financeiro", ["conciliacao", "cobrancas"]],
+    professores: [admin ? "Professores" : "Minhas aulas", ["chamada", "horaaula"]],
+  };
+  const ordem = admin ? ["inicio", "g:administrativo", "g:financeiro", "g:professores", "agenda"] : ["g:professores", "agenda"];
+  const grupo = (g) => {
+    const [nome, itens] = GRUPOS[g], vis = itens.filter((t) => telas.includes(t));
+    if (!vis.length) return "";
+    const aberto = gruposAbertos.has(g) || vis.includes(atual);
+    return `<a href="#" class="grupo${aberto ? " aberto" : ""}" data-grupo="${g}">${ICONES[g]}<span>${nome}</span><span class="seta">${aberto ? "▴" : "▾"}</span></a>
+      <div class="sub${aberto ? "" : " oculto"}" data-sub="${g}">${vis.map((t) => link(t, true)).join("")}</div>`;
+  };
+  $("#menu").innerHTML = ordem.map((o) => o.startsWith("g:") ? grupo(o.slice(2)) : telas.includes(o) ? link(o) : "").join("")
     + `<div class="quem">${esc(usuario().nome)}<br><button id="b-sair">Sair</button></div>`;
+  document.querySelectorAll("#menu [data-grupo]").forEach((a) => a.onclick = (e) => {
+    e.preventDefault();
+    const g = a.dataset.grupo, aberto = !document.querySelector(`#menu [data-sub="${g}"]`).classList.toggle("oculto");
+    aberto ? gruposAbertos.add(g) : gruposAbertos.delete(g);
+    a.classList.toggle("aberto", aberto); a.querySelector(".seta").textContent = aberto ? "▴" : "▾";
+  });
   $("#b-sair").onclick = () => { sair(); location.hash = ""; iniciar(); };
-  const mp = document.querySelector("#m-prof");
-  if (mp) mp.onclick = (e) => { e.preventDefault(); grupoAberto = !document.querySelector("#m-prof-sub").classList.toggle("oculto"); mp.querySelector(".seta").textContent = grupoAberto ? "▴" : "▾"; };
   area.innerHTML = '<div class="vazio">Carregando...</div>';
   try { await TELAS[atual][1](); } catch (e) { area.innerHTML = ""; aviso(e.message, "erro"); }
 }
