@@ -359,7 +359,7 @@ async function fichaAluno(id) {
 }
 
 let mesAgenda = null;
-const TIPOS_EV = { evento: "Evento", apresentacao: "Apresentação", ensaio: "Ensaio", workshop: "Workshop", feriado: "Feriado / sem aula", outro: "Outro" };
+const TIPOS_EV = { evento: "Evento", apresentacao: "Apresentação", ensaio: "Ensaio", workshop: "Workshop", feriado: "Feriado (sem aula)", outro: "Outro" };
 async function telaAgenda() {
   if (!document.getElementById("css-agenda")) document.head.insertAdjacentHTML("beforeend", `<style id="css-agenda">
 .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-bottom:8px}
@@ -367,7 +367,9 @@ async function telaAgenda() {
 .cal .dia{background:var(--branco);border:1px solid var(--borda);border-radius:10px;min-height:52px;padding:4px 6px;cursor:pointer;font:inherit;font-size:13px;font-weight:700;text-align:left;color:var(--texto)}
 .cal .dia.fora{visibility:hidden}.cal .dia.hoje{border:2px solid var(--azul)}.cal .dia.sel{background:var(--azul-claro)}
 .cal .pts{display:flex;flex-wrap:wrap;gap:3px;margin-top:4px}.cal .pt{width:7px;height:7px;border-radius:50%;background:var(--azul)}
-.cal .pt.evento{background:var(--amarelo-escuro)}.cal .pt.cancelada{background:var(--erro)}.cal .pt.reposicao{background:var(--ok)}
+.cal .pt.evento{background:var(--amarelo-escuro)}.cal .pt.feriado{background:#fff;box-shadow:0 0 0 1.5px #9aa7b4}
+.cal .dia.feriado{background:#fff !important;color:#14202b !important;border:2px solid #9aa7b4}.cal .dia.feriado .fer{display:block;font-size:10px;font-weight:600;line-height:1.1;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item.ag.feriado{border-left-color:#fff;box-shadow:inset 5px 0 0 #fff,0 0 0 1px #9aa7b4}.chip.branco{background:#fff !important;color:#14202b !important;border:1px solid #9aa7b4}.cal .pt.cancelada{background:var(--erro)}.cal .pt.reposicao{background:var(--ok)}
 .legenda{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--texto-suave);margin-bottom:8px}.legenda i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
 .ag-dia h3{font-size:15px;margin:18px 0 8px;text-transform:capitalize}
 .item.ag{border-left:5px solid var(--azul)}.item.ag.evento{border-left-color:var(--amarelo)}.item.ag.cancelada{border-left-color:var(--erro);opacity:.75}
@@ -384,17 +386,18 @@ async function telaAgenda() {
   const porDia = {};
   itens.forEach((i) => (porDia[i.data] ??= []).push(i));
   const hj = hojeISO();
-  const classe = (i) => i.tipo === "aula" ? "" : ["cancelada", "reposicao"].includes(i.tipo) ? i.tipo : "evento";
+  const classe = (i) => i.tipo === "aula" ? "" : ["cancelada", "reposicao", "feriado"].includes(i.tipo) ? i.tipo : "evento";
   const hora = (h) => h ? h.slice(0, 5) : "";
   let grade = ["D", "S", "T", "Q", "Q", "S", "S"].map((d) => `<div class="dsem">${d}</div>`).join("");
   for (let i = 0; i < mesAgenda.getDay(); i++) grade += '<div class="dia fora"></div>';
   for (let d = 1; d <= ultimo.getDate(); d++) {
     const k = iso(new Date(ano, mes, d)), l = porDia[k] ?? [];
-    grade += `<button class="dia ${k === hj ? "hoje" : ""}" data-ir="${k}">${d}<div class="pts">${l.slice(0, 8).map((i) => `<span class="pt ${classe(i)}"></span>`).join("")}</div></button>`;
+    const fer = l.find((i) => i.tipo === "feriado");
+    grade += `<button class="dia ${k === hj ? "hoje" : ""}${fer ? " feriado" : ""}" data-ir="${k}" ${fer ? `title="${esc(fer.titulo)}"` : ""}>${d}${fer ? `<span class="fer">${esc(fer.titulo)}</span>` : ""}<div class="pts">${l.slice(0, 8).map((i) => `<span class="pt ${classe(i)}"></span>`).join("")}</div></button>`;
   }
   const dias = Object.keys(porDia).sort();
   const lista = dias.map((k) => `<div class="ag-dia" id="dia-${k}"><h3>${k === hj ? "Hoje · " : ""}${new Date(k + "T12:00:00").toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}</h3><div class="lista">${porDia[k].map((i) => {
-    const selo = i.tipo === "aula" ? "" : i.tipo === "cancelada" ? '<span class="chip vermelho">Cancelada</span>' : i.tipo === "reposicao" ? '<span class="chip verde">Reposição</span>' : `<span class="chip amarelo">${esc(TIPOS_EV[i.tipo] ?? i.tipo)}</span>`;
+    const selo = i.tipo === "aula" ? "" : i.tipo === "cancelada" ? '<span class="chip vermelho">Cancelada</span>' : i.tipo === "reposicao" ? '<span class="chip verde">Reposição</span>' : i.tipo === "feriado" ? '<span class="chip branco">Feriado · sem aula</span>' : `<span class="chip amarelo">${esc(TIPOS_EV[i.tipo] ?? i.tipo)}</span>`;
     return `<div class="item ag ${classe(i)}"><div><div class="prin">${esc(i.titulo)} ${selo} ${i.recorrente ? '<span class="chip">Toda semana</span>' : ""} ${!admin && i.minha && !i.evento_id ? '<span class="chip">Sua turma</span>' : ""}</div>
       <div class="sec">${i.hora_inicio ? `${hora(i.hora_inicio)}${i.hora_fim ? " às " + hora(i.hora_fim) : ""}` : "Dia todo"}${i.detalhe ? " · " + esc(i.detalhe) : ""}</div></div>
       ${i.pode_editar ? `<div class="acoes-item"><button class="mini" data-editar="${esc(i.evento_id)}">Editar</button><button class="mini" data-apagar="${esc(i.evento_id)}">Apagar</button></div>` : ""}</div>`;
@@ -402,7 +405,7 @@ async function telaAgenda() {
 
   area.innerHTML = `<div class="cabeca"><div><div class="etapa-texto">Agenda do JAM</div><h1 style="text-transform:capitalize">${mesAgenda.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</h1></div>
     <div class="acoes-item"><button class="mini" id="m-ant" aria-label="Mês anterior">◀</button><button class="mini" id="m-hoje">Hoje</button><button class="mini" id="m-prox" aria-label="Próximo mês">▶</button><button class="mini amarelo" id="b-evento">+ Adicionar</button></div></div>
-    <div class="legenda"><span><i style="background:var(--azul)"></i>Aula</span><span><i style="background:var(--amarelo-escuro)"></i>Evento</span><span><i style="background:var(--ok)"></i>Reposição</span><span><i style="background:var(--erro)"></i>Cancelada</span></div>
+    <div class="legenda"><span><i style="background:var(--azul)"></i>Aula</span><span><i style="background:var(--amarelo-escuro)"></i>Evento</span><span><i style="background:var(--ok)"></i>Reposição</span><span><i style="background:var(--erro)"></i>Cancelada</span><span><i style="background:#fff;box-shadow:0 0 0 1.5px #9aa7b4"></i>Feriado</span></div>
     <div class="cal">${grade}</div>${lista}`;
 
   $("#m-ant").onclick = () => { mesAgenda = new Date(ano, mes - 1, 1); telaAgenda(); };
@@ -416,7 +419,7 @@ async function telaAgenda() {
   const formEvento = (e = {}) => `<h2>${e.id ? "Editar item da agenda" : "Adicionar na agenda"}</h2>
     <div class="campo"><label for="e-tit">O que é</label><input id="e-tit" type="text" value="${esc(e.titulo ?? "")}" placeholder="Ex.: Ensaio da CIA JAM"></div>
     <div class="campo"><label for="e-tipo">Tipo</label><select id="e-tipo" class="busca">${Object.entries(TIPOS_EV).map(([k, v]) => `<option value="${k}" ${e.tipo === k ? "selected" : ""}>${v}</option>`).join("")}</select>
-      <div class="dica">"Feriado / sem aula" tira as aulas daquele dia da agenda.</div></div>
+      <div class="dica">"Feriado (sem aula)" cancela as aulas daquele dia: elas saem da agenda e da chamada.</div></div>
     <div class="campo"><label for="e-data">Data</label><input id="e-data" type="date" value="${e.data ?? ""}"></div>
     <label class="aceite"><input type="checkbox" id="e-rep" ${e.repete ? "checked" : ""}><span><strong>Repetir toda semana</strong> (ex.: uma turma nova)</span></label>
     <div id="e-rep-box" class="${e.repete ? "" : "oculto"}">
