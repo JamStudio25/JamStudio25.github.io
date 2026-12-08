@@ -595,7 +595,7 @@ async function telaHoraAula(profSel = null) {
   const soma = (arr, k) => arr.reduce((s, x) => s + Number(x[k] || 0), 0);
   const pend = (n) => n ? `<span class="chip vermelho">${n} ${n === 1 ? "chamada pendente" : "chamadas pendentes"}</span>` : "";
   const nav = `<div class="acoes-item"><button class="mini" id="ha-ant" aria-label="Mês anterior">◀</button><button class="mini" id="ha-hoje">Este mês</button><button class="mini" id="ha-prox" aria-label="Próximo mês">▶</button></div>`;
-  const regra = `<p class="sub" style="margin-top:14px">Regra: conta só aula com <strong>chamada feita</strong>, R$ 50 por aula, nas turmas regulares (grupos competitivos como CIA JAM e K-JAM não entram). Aula sem chamada ou cancelada não conta. Chamada atrasada pode ser feita em Professores → Chamada e passa a contar. Bônus por turma no mês, se o professor deu aula nela: mais de 10 alunos R$ 100, mais de 20 R$ 200, mais de 30 R$ 300.</p>`;
+  const regra = `<p class="sub" style="margin-top:14px">Regra: conta só aula com <strong>chamada feita</strong>, R$ 50 por aula, nas turmas regulares (grupos competitivos como CIA JAM e K-JAM não entram). Aula sem chamada ou cancelada não conta. Chamada atrasada pode ser feita em Professores → Chamada e passa a contar. Bônus por turma no mês, se o professor deu aula nela: mais de 10 alunos R$ 100, mais de 20 R$ 200, mais de 30 R$ 300. <strong>Turma pequena (até 3 alunos):</strong> não conta por aula; o professor principal recebe R$ 60 por aluno no mês, tendo aula ou não. Quando a turma chega a 4 alunos, volta a contar R$ 50 por aula.</p>`;
   const admin = usuario().papel === "admin";
   if (!admin) profSel = Object.keys(profs)[0] ?? null;
   const p = profSel && profs[profSel];
@@ -614,10 +614,10 @@ async function telaHoraAula(profSel = null) {
     area.innerHTML = `<button class="limpar" id="ha-volta">← Voltar para professores</button>
       <div class="cabeca"><div><div class="etapa-texto" style="text-transform:capitalize">Hora aula · ${nomeMes}</div><h1>${esc(p.nome)}</h1></div>${nav}</div>
       <div class="numeros"><div class="numero destaque"><div class="rot">Total até agora</div><div class="val">${reais(soma(p.turmas, "total_centavos"))}</div></div>
-        <div class="numero"><div class="rot">${soma(p.turmas, "aulas_dadas")} aulas × R$ 50</div><div class="val">${reais(soma(p.turmas, "valor_aulas_centavos"))}</div></div>
+        <div class="numero"><div class="rot">${p.turmas.some((t) => t.por_aluno) ? "Aulas e turmas por aluno" : `${soma(p.turmas, "aulas_dadas")} aulas × R$ 50`}</div><div class="val">${reais(soma(p.turmas, "valor_aulas_centavos"))}</div></div>
         <div class="numero"><div class="rot">Bônus</div><div class="val">${reais(soma(p.turmas, "bonus_centavos"))}</div></div></div>
-      <div class="lista">${p.turmas.map((t) => `<div class="item"><div><div class="prin">${esc(t.turma)} ${t.bonus_centavos ? `<span class="chip verde">Bônus ${reais(t.bonus_centavos)}</span>` : ""} ${pend(t.chamadas_pendentes)}</div>
-        <div class="sec">${t.aulas_dadas} aulas dadas × R$ 50 = ${reais(t.valor_aulas_centavos)} · ${t.alunos} alunos${t.canceladas ? ` · ${t.canceladas} cancelada(s)` : ""}${t.reposicoes ? ` · ${t.reposicoes} reposição(ões)` : ""}${t.previstas ? ` · faltam ${t.previstas} no mês` : ""}</div></div>
+      <div class="lista">${p.turmas.map((t) => `<div class="item"><div><div class="prin">${esc(t.turma)} ${t.por_aluno ? '<span class="chip amarelo">Por aluno</span>' : ""} ${t.bonus_centavos ? `<span class="chip verde">Bônus ${reais(t.bonus_centavos)}</span>` : ""} ${pend(t.chamadas_pendentes)}</div>
+        <div class="sec">${t.por_aluno ? `Turma pequena: ${t.alunos} aluno(s) × R$ 60 = ${reais(t.valor_aulas_centavos)} · ${t.aulas_dadas} aula(s) dada(s)` : `${t.aulas_dadas} aulas dadas × R$ 50 = ${reais(t.valor_aulas_centavos)} · ${t.alunos} alunos`}${t.canceladas ? ` · ${t.canceladas} cancelada(s)` : ""}${t.reposicoes ? ` · ${t.reposicoes} reposição(ões)` : ""}${t.previstas ? ` · faltam ${t.previstas} no mês` : ""}</div></div>
         <div class="val">${reais(t.total_centavos)}</div></div>`).join("")}</div>${regra}`;
     if (admin) $("#ha-volta").onclick = () => telaHoraAula(); else $("#ha-volta").remove();
   }
