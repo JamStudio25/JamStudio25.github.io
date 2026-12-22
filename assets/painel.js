@@ -281,12 +281,12 @@ async function fichaAluno(id) {
       <p class="sec">${esc([a.data_nascimento ? `Nascimento ${dataBR(a.data_nascimento)}` : "", fone(a.telefone), a.email, a.endereco].filter(Boolean).join(" · "))}</p>
       ${r ? `<p class="sec"><strong>Responsável:</strong> ${esc(r.nome)}${resps[0].parentesco ? ` (${esc(resps[0].parentesco)})` : ""} · ${esc(fone(r.telefone))} · ${esc(r.email ?? "")}</p>` : ""}
       <p class="sec"><strong>Vencimento:</strong> todo dia ${a.dia_vencimento ?? 10} <button class="limpar" id="b-venc">alterar</button></p></div>
-    <div class="cartao"><div class="cabeca"><h2>Turmas</h2><button class="mini amarelo" id="b-mat">Matricular em turma</button></div>
+    <div class="cartao"><div class="cabeca"><h2>Turmas</h2><button class="mini amarelo" id="b-mat">+ Adicionar turma</button></div>
       <div class="lista">${mats.map((m) => `<div class="item"><div><div class="prin">${esc(m.turmas?.nome)} <span class="chip ${SIT_MAT[m.situacao][1]}">${SIT_MAT[m.situacao][0]}</span></div>
         <div class="sec">desde ${dataBR(m.data_inicio)}${m.data_fim ? ` até ${dataBR(m.data_fim)}` : ""}</div></div>
         <div class="acoes-item">${m.situacao === "ativa" ? `<button class="mini" data-pausar="${m.id}">Pausar</button>` : ""}
           ${m.situacao === "trancada" ? `<button class="mini" data-retomar="${m.id}">Retomar</button>` : ""}
-          ${["ativa", "trancada", "pendente"].includes(m.situacao) ? `<button class="mini" data-encerrar="${m.id}">Encerrar</button>` : ""}</div></div>`).join("") || '<div class="vazio">Sem turmas.</div>'}</div></div>
+          ${["ativa", "trancada", "pendente"].includes(m.situacao) ? `<button class="mini" data-trocar="${m.id}">Trocar turma</button><button class="mini" data-encerrar="${m.id}">Encerrar</button>` : ""}</div></div>`).join("") || '<div class="vazio">Sem turmas.</div>'}</div></div>
     <div class="cartao"><h2>Contrato</h2><div class="lista">${contratos.map((c) => `<div class="item"><div>
       <div class="prin">Contrato ${c.situacao === "assinado" ? '<span class="chip verde">Assinado</span>' : c.situacao === "cancelado" ? '<span class="chip">Cancelado</span>' : '<span class="chip amarelo">Aguardando assinatura</span>'}</div>
       <div class="sec">${c.assinado_em ? `assinado em ${new Date(c.assinado_em).toLocaleString("pt-BR")} por ${esc(c.assinante_nome)}` : `gerado em ${dataBR(c.criado_em)}`}</div></div>
@@ -337,11 +337,19 @@ async function fichaAluno(id) {
       await alterar("alunos", `id=eq.${id}`, { dia_vencimento: d }); await recarregar(); aviso("Vencimento alterado."); });
   $("#b-mat").onclick = async () => {
     const turmas = await ler("turmas", "ativa=eq.true&order=nome");
-    dialogo(`<h2>Matricular em turma</h2><div class="campo"><label for="d-turma">Turma</label><select id="d-turma" class="busca">${turmas.map((t) => `<option value="${esc(t.id)}">${esc(t.nome)}</option>`).join("")}</select></div>
+    dialogo(`<h2>Adicionar turma</h2><p class="sub">O aluno continua nas turmas que já faz e passa a fazer mais esta. A mensalidade passa a contar a turma nova.</p><div class="campo"><label for="d-turma">Turma</label><select id="d-turma" class="busca">${turmas.map((t) => `<option value="${esc(t.id)}">${esc(t.nome)}</option>`).join("")}</select></div>
       <label class="aceite"><input type="checkbox" id="d-taxa"><span>Cobrar taxa de matrícula (só para quem nunca pagou)</span></label>`,
       async (f) => { await rpc("matricular_aluno", { p_aluno: id, p_turma: f.querySelector("#d-turma").value, p_cobrar_taxa: f.querySelector("#d-taxa").checked });
         await recarregar(); aviso("Matrícula feita. A mensalidade passa a contar esta turma."); });
   };
+  area.querySelectorAll("[data-trocar]").forEach((b) => b.onclick = async () => {
+    const m = mats.find((x) => x.id === b.dataset.trocar);
+    const turmas = (await ler("turmas", "ativa=eq.true&order=nome")).filter((t) => t.id !== m.turma_id && !mats.some((x) => x.turma_id === t.id && ["ativa", "trancada", "pendente"].includes(x.situacao)));
+    if (!turmas.length) { aviso("Não há outra turma disponível para troca.", "erro"); return; }
+    dialogo(`<h2>Trocar turma</h2><p class="sub">${esc(a.nome)} sai de <strong>${esc(m.turmas?.nome)}</strong> e vai para a turma escolhida. A mensalidade continua a mesma.</p>
+      <div class="campo"><label for="d-turma">Nova turma</label><select id="d-turma" class="busca">${turmas.map((t) => `<option value="${esc(t.id)}">${esc(t.nome)}</option>`).join("")}</select></div>`,
+      async (f) => { await rpc("trocar_turma", { p_matricula: m.id, p_turma: f.querySelector("#d-turma").value }); await recarregar(); aviso("Turma trocada."); });
+  });
   area.querySelectorAll("[data-pausar]").forEach((b) => b.onclick = () => dialogo(`<h2>Pausar matrícula</h2><p class="sub">O aluno mantém a vaga e não paga os meses inteiros de pausa. O mês de hoje é cobrado normalmente.</p>
     <div class="campo"><label for="d-mot">Motivo</label><input id="d-mot" type="text" placeholder="Ex.: viagem, lesão"></div>`,
     async (f) => { await rpc("pausar_matricula", { p_matricula: b.dataset.pausar, p_motivo: f.querySelector("#d-mot").value.trim() || null }); await recarregar(); aviso("Matrícula pausada."); }));
