@@ -31,7 +31,7 @@ export const api = {
   assinar: (dados) => DEMO ? demo.assinar(dados) : chamar("contrato", { metodo: "POST", corpo: dados }),
 };
 
-export const PRECOS = { 1: 12500, 2: 22000, 3: 27500 };
+export const PRECOS = { 1: 12500, 2: 22000, 3: 31500, 4: 40000, 5: 47500, 6: 55000 };
 export const reais = (c) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 export const digitos = (s) => (s ?? "").replace(/\D/g, "");
 

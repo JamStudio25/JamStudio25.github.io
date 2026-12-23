@@ -101,7 +101,7 @@ function atualizarPlano() {
   $("#plano").hidden = n === 0;
   if (!n) return;
   $("#turmas-erro").classList.add("oculto");
-  const q = Math.min(n, 3);
+  const q = Math.min(n, 6);
   $("#plano-nome").textContent = `Plano de ${q} ${q === 1 ? "modalidade" : "modalidades"}`;
   $("#plano-valor").textContent = reais(PRECOS[q]);
 }
