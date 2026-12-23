@@ -559,9 +559,6 @@ async function telaTurmas() {
   const pendentes = canceladas.filter((a) => !jaRepostas.has(a.id));
   area.innerHTML = `
     <div class="cabeca"><div><div class="etapa-texto">Pedagógico</div><h1>Turmas</h1></div><button class="mini amarelo" id="b-nova-turma">+ Nova turma</button></div>
-    ${pendentes.length ? `<div class="cartao"><h2>Aulas canceladas sem reposição</h2><div class="lista">${pendentes.map((a) => `<div class="item"><div>
-      <div class="prin">${esc(a.turmas?.nome)} · ${dataBR(a.data)}</div><div class="sec">${esc(a.motivo_cancelamento ?? "")}</div></div>
-      <button class="mini amarelo" data-repor="${esc(a.id)}" data-h1="${a.hora_inicio.slice(0, 5)}" data-h2="${a.hora_fim.slice(0, 5)}">Marcar reposição</button></div>`).join("")}</div></div>` : ""}
     <div class="lista">${turmas.map((t) => { const n = (t.matriculas ?? []).filter((m) => ["ativa", "pendente", "trancada"].includes(m.situacao)).length;
       return `<div class="item"><div><div class="prin"><a href="#" data-turma="${esc(t.id)}" style="color:inherit">${esc(t.nome)}</a> ${t.modalidades?.nome === "Competitiva" ? '<span class="chip amarelo">🏆 Competitiva</span>' : ""} ${t.publica === false ? '<span class="chip amarelo">Só equipe · seletiva</span>' : ""} ${n >= t.capacidade ? '<span class="chip vermelho">Lotada</span>' : ""}</div>
       <div class="sec">${esc((t.turma_professores ?? []).map((x) => x.professores?.nome).join(", ") || "sem professor")}</div></div>
