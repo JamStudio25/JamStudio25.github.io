@@ -164,13 +164,13 @@ async function telaAlunos() {
   let lista = await ler("alunos", `${filtros[filtroAluno]}${filtros[filtroAluno] ? "&" : ""}${buscaAluno ? `nome=ilike.*${encodeURIComponent(buscaAluno)}*&` : ""}order=nome`);
   let qtdHtml = "";
   if (filtroAluno === "ativos") {
-    const mats = await ler("matriculas", "select=aluno_id,bolsista,turmas(nome)&situacao=eq.ativa");
+    const mats = await ler("matriculas", "select=aluno_id,bolsista,turmas(nome,conta_no_pacote)&situacao=eq.ativa");
     const porAluno = {};
     mats.forEach((m) => (porAluno[m.aluno_id] ||= []).push(m));
-    lista.forEach((a) => { const ms = porAluno[a.id] || []; a._qtd = ms.length; a._turmas = ms.map((m) => (m.turmas?.nome || "") + (m.bolsista ? " (bolsista)" : "")).sort().join(", "); });
+    lista.forEach((a) => { const ms = porAluno[a.id] || []; a._qtd = Math.max(ms.filter((m) => m.turmas?.conta_no_pacote && !m.bolsista).length, ms.some((m) => m.turmas && !m.turmas.conta_no_pacote && !m.bolsista) ? 1 : 0); a._turmas = ms.map((m) => (m.turmas?.nome || "") + (m.bolsista ? " (bolsista)" : "")).sort().join(", "); });
     const qtds = [...new Set(lista.map((a) => a._qtd))].sort((x, y) => x - y);
     if (filtroQtd && !qtds.includes(filtroQtd)) filtroQtd = 0;
-    const rotulo = (q) => q === 0 ? "Sem turma" : `${q} ${q === 1 ? "turma" : "turmas"}`;
+    const rotulo = (q) => q === 0 ? "Nenhuma pagante" : `${q} ${q === 1 ? "turma pagante" : "turmas pagantes"}`;
     qtdHtml = `<div class="filtros"><button data-q="0" class="${!filtroQtd ? "ativo" : ""}">Todos (${lista.length})</button>${qtds.map((q) => `<button data-q="${q === 0 ? -1 : q}" class="${filtroQtd === (q === 0 ? -1 : q) ? "ativo" : ""}">${rotulo(q)} (${lista.filter((a) => a._qtd === q).length})</button>`).join("")}</div>`;
     if (filtroQtd) lista = lista.filter((a) => a._qtd === (filtroQtd === -1 ? 0 : filtroQtd));
   }
