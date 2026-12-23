@@ -158,20 +158,34 @@ async function telaCobrancas() {
   });
 }
 
-let filtroAluno = "todos", buscaAluno = "";
+let filtroAluno = "todos", buscaAluno = "", filtroQtd = 0;
 async function telaAlunos() {
   const filtros = { todos: "", ativos: "etapa=in.(ativo,matricula_confirmada,pendencia_financeira,risco_evasao)", interessados: "etapa=in.(interessado,inscricao_iniciada,inscricao_recebida,aguardando_pagamento)", inativos: "etapa=eq.inativo" };
-  const lista = await ler("alunos", `${filtros[filtroAluno]}${filtros[filtroAluno] ? "&" : ""}${buscaAluno ? `nome=ilike.*${encodeURIComponent(buscaAluno)}*&` : ""}order=nome`);
+  let lista = await ler("alunos", `${filtros[filtroAluno]}${filtros[filtroAluno] ? "&" : ""}${buscaAluno ? `nome=ilike.*${encodeURIComponent(buscaAluno)}*&` : ""}order=nome`);
+  let qtdHtml = "";
+  if (filtroAluno === "ativos") {
+    const mats = await ler("matriculas", "select=aluno_id,bolsista,turmas(nome)&situacao=eq.ativa");
+    const porAluno = {};
+    mats.forEach((m) => (porAluno[m.aluno_id] ||= []).push(m));
+    lista.forEach((a) => { const ms = porAluno[a.id] || []; a._qtd = ms.length; a._turmas = ms.map((m) => (m.turmas?.nome || "") + (m.bolsista ? " (bolsista)" : "")).sort().join(", "); });
+    const qtds = [...new Set(lista.map((a) => a._qtd))].sort((x, y) => x - y);
+    if (filtroQtd && !qtds.includes(filtroQtd)) filtroQtd = 0;
+    const rotulo = (q) => q === 0 ? "Sem turma" : `${q} ${q === 1 ? "turma" : "turmas"}`;
+    qtdHtml = `<div class="filtros"><button data-q="0" class="${!filtroQtd ? "ativo" : ""}">Todos (${lista.length})</button>${qtds.map((q) => `<button data-q="${q === 0 ? -1 : q}" class="${filtroQtd === (q === 0 ? -1 : q) ? "ativo" : ""}">${rotulo(q)} (${lista.filter((a) => a._qtd === q).length})</button>`).join("")}</div>`;
+    if (filtroQtd) lista = lista.filter((a) => a._qtd === (filtroQtd === -1 ? 0 : filtroQtd));
+  }
   area.innerHTML = `
     <div class="cabeca"><div><div class="etapa-texto">CRM</div><h1>Alunos</h1></div>
       <div class="acoes-item"><button class="mini" id="b-novo-aluno">+ Cadastrar aluno</button><a class="mini amarelo" href="/inscricao.html?origem=cadastro%20pelo%20JAM" target="_blank" rel="noopener">Nova inscrição</a></div></div>
     <input class="busca" id="busca" type="search" placeholder="Buscar pelo nome" value="${esc(buscaAluno)}">
     <div class="filtros">${Object.keys(filtros).map((f) => `<button data-f="${f}" class="${f === filtroAluno ? "ativo" : ""}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
+    ${qtdHtml}
     <div class="lista">${lista.map((a) => `<div class="item"><div><div class="prin"><a href="#" data-ficha="${esc(a.id)}" style="color:inherit">${esc(a.nome)}</a> ${chipEtapa(a.etapa)}</div>
-      <div class="sec">${esc([a.turma, a.email].filter(Boolean).join(" · "))}</div></div>
+      <div class="sec">${esc([a._turmas ?? a.turma, a.email].filter(Boolean).join(" · "))}</div></div>
       ${a.telefone ? `<a class="mini zap" target="_blank" rel="noopener" href="${esc(linkZap(a.telefone, `Olá, ${primeiroNome(a.nome)}! Aqui é do JAM Studio.`))}">WhatsApp</a>` : ""}</div>`).join("")
       || '<div class="vazio">Nenhum aluno encontrado.</div>'}</div>`;
-  area.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => { filtroAluno = b.dataset.f; telaAlunos(); });
+  area.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => { filtroAluno = b.dataset.f; filtroQtd = 0; telaAlunos(); });
+  area.querySelectorAll("[data-q]").forEach((b) => b.onclick = () => { filtroQtd = Number(b.dataset.q); telaAlunos(); });
   $("#b-novo-aluno").onclick = async () => {
     const turmas = await ler("turmas", "ativa=eq.true&order=nome");
     dialogo(`<h2>Cadastrar aluno</h2><p class="sub">Para quem não vai passar pela inscrição (ex.: bolsista). Entra direto como ativo, sem taxa e sem contrato.</p>
