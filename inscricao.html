@@ -8,7 +8,7 @@
   <link rel="icon" href="/marca/favicon.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/marca/icone-192.png">
-  <link rel="stylesheet" href="/assets/estilo.css?v=20261223a">
+  <link rel="stylesheet" href="/assets/estilo.css?v=20261223b">
 </head>
 <body>
   <div id="faixa-demo" class="demo-faixa oculto">Modo demonstração: nada é salvo e nenhum pagamento é gerado.</div>
@@ -103,10 +103,10 @@
       <section class="etapa oculto" data-etapa="finalizar">
         <h1>Quase lá!</h1>
 <p class="sub">Confira como funciona o pagamento e siga para o contrato.</p><div class="cartao"><h2>Mensalidade: vence todo dia 10</h2><p class="sub">Aqui no JAM você faz as aulas e paga depois: as aulas de um mês vencem no <strong>dia 10 do mês seguinte</strong>.</p><input type="radio" name="venc" value="10" checked hidden><div class="aviso" style="background:var(--azul-claro);margin-bottom:12px"><strong>Pagou depois do dia 10?</strong> É cobrada multa de 2% sobre a mensalidade, mais juros de 1% ao mês, contados pelos dias de atraso. Exemplo: numa mensalidade de R$ 125,00, com 10 dias de atraso, o valor fica R$ 127,92.</div>
-  <div class="aviso info">
-            <strong>Taxa de matrícula: R$ 60,00</strong>, paga uma única vez. Depois de assinar o contrato,
-            você recebe na hora o link para pagar por <strong>PIX</strong> ou <strong>cartão de crédito</strong>.
-            A matrícula é confirmada assim que o pagamento cai.
+  <div class="aviso info"><strong>Taxa de matrícula: R$ 60,00</strong>, paga uma única vez. Como prefere pagar?</div>
+          <div class="taxa-op" style="display:grid;gap:8px;margin-top:10px">
+            <label style="display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:2px solid var(--borda);border-radius:12px;cursor:pointer"><input type="radio" name="taxa" value="agora" checked style="width:20px;height:20px;margin-top:2px;accent-color:var(--azul)"><span><strong>Pagar agora</strong><br><small class="sec">Logo depois de assinar o contrato, por PIX ou cartão. A matrícula é confirmada assim que o pagamento cai.</small></span></label>
+            <label style="display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:2px solid var(--borda);border-radius:12px;cursor:pointer"><input type="radio" name="taxa" value="junto" style="width:20px;height:20px;margin-top:2px;accent-color:var(--azul)"><span><strong>Pagar junto com a 1ª mensalidade</strong><br><small class="sec">A taxa vem somada na primeira mensalidade, que vence no dia 10 do mês seguinte (ex.: R$ 125,00 + R$ 60,00 = R$ 185,00). A matrícula já fica confirmada ao assinar o contrato.</small></span></label>
           </div>
         </div>
         <div class="cartao">
@@ -126,6 +126,6 @@
     <p class="rodape">JAM Studio · Juntos pela Arte que nos Movimenta · Jaraguá do Sul/SC</p>
   </main>
 
-  <script type="module" src="/assets/inscricao.js?v=20261223a"></script>
+  <script type="module" src="/assets/inscricao.js?v=20261223b"></script>
 </body>
 </html>
