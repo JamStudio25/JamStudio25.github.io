@@ -176,7 +176,7 @@ async function telaAlunos() {
   }
   area.innerHTML = `
     <div class="cabeca"><div><div class="etapa-texto">CRM</div><h1>Alunos</h1></div>
-      <div class="acoes-item"><button class="mini" id="b-novo-aluno">+ Cadastrar aluno</button><a class="mini amarelo" href="/inscricao.html?origem=cadastro%20pelo%20JAM" target="_blank" rel="noopener">Nova inscrição</a></div></div>
+      <div class="acoes-item"><button class="mini" id="b-planilha">📊 Planilha no Drive</button><button class="mini" id="b-novo-aluno">+ Cadastrar aluno</button><a class="mini amarelo" href="/inscricao.html?origem=cadastro%20pelo%20JAM" target="_blank" rel="noopener">Nova inscrição</a></div></div>
     <input class="busca" id="busca" type="search" placeholder="Buscar pelo nome" value="${esc(buscaAluno)}">
     <div class="filtros">${Object.keys(filtros).map((f) => `<button data-f="${f}" class="${f === filtroAluno ? "ativo" : ""}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
     ${qtdHtml}
@@ -186,6 +186,19 @@ async function telaAlunos() {
       || '<div class="vazio">Nenhum aluno encontrado.</div>'}</div>`;
   area.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => { filtroAluno = b.dataset.f; filtroQtd = 0; telaAlunos(); });
   area.querySelectorAll("[data-q]").forEach((b) => b.onclick = () => { filtroQtd = Number(b.dataset.q); telaAlunos(); });
+  $("#b-planilha").onclick = async () => {
+    let info;
+    try { info = await driveJson({ acao: "planilhas_info" }); } catch (err) { aviso(err.message, "erro"); return; }
+    const quando = info.status?.ultima ? new Date(info.status.ultima).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "ainda não";
+    const links = (info.planilhas ?? []).map((p) => `<div class="item"><div class="prin">${esc(p.nome)}</div><a class="mini" href="${esc(p.url)}" target="_blank" rel="noopener">Abrir</a></div>`).join("");
+    dialogo(`<h2>Pasta CRM JAM STUDIO</h2>
+      <p class="sub">As planilhas se atualizam sozinhas alguns minutos depois de qualquer mudança no sistema. Elas são uma cópia: o que for editado nelas é substituído na próxima atualização.</p>
+      ${info.pasta_url ? `<p><a class="mini" href="${esc(info.pasta_url)}" target="_blank" rel="noopener">📁 Abrir a pasta no Drive</a></p>` : ""}
+      <div class="lista">${links || '<div class="vazio">As planilhas ainda não foram criadas.</div>'}</div>
+      <p class="sub" style="margin-top:10px">Última atualização: ${esc(quando)}${info.status?.erro ? ` · <span style="color:var(--vermelho,#c0392b)">erro: ${esc(info.status.erro)}</span>` : ""}</p>`,
+      async () => { await driveJson({ acao: "sincronizar_planilhas" }); aviso("Planilhas atualizadas no Drive."); });
+    $("#d-ok").textContent = "Atualizar agora";
+  };
   $("#b-novo-aluno").onclick = async () => {
     const turmas = await ler("turmas", "ativa=eq.true&order=nome");
     dialogo(`<h2>Cadastrar aluno</h2><p class="sub">Para quem não vai passar pela inscrição (ex.: bolsista). Entra direto como ativo, sem taxa e sem contrato.</p>
