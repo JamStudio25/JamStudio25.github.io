@@ -81,12 +81,15 @@ const aviso = (texto, tipo = "ok") => {
 };
 
 async function telaInicio() {
-  const [[d], funil, vencidas, risco, semPagar] = await Promise.all([
+  const [[d], funil, vencidas, risco, semPagar, nascidos, contatos] = await Promise.all([
     ler("vw_dashboard"), ler("vw_funil"),
     ler("vw_cobrancas", "situacao=eq.vencida&order=vencimento"),
     ler("alunos", "etapa=eq.risco_evasao&order=nome"),
     ler("vw_cobrancas", "tipo=eq.taxa_matricula&situacao=in.(aberta,vencida)"),
+    ler("alunos", "select=id,nome,data_nascimento,telefone&data_nascimento=not.is.null&etapa=in.(ativo,matricula_confirmada,pendencia_financeira,risco_evasao)&order=nome"),
+    ler("vw_contato_aluno", "select=aluno_id,contato_nome,contato_telefone"),
   ]);
+  const aniv = aniversariantes(nascidos, contatos);
   const ordem = Object.keys(ETAPAS);
   const max = Math.max(1, ...funil.map((f) => f.total));
   funil.sort((a, b) => ordem.indexOf(a.etapa) - ordem.indexOf(b.etapa));
@@ -98,6 +101,14 @@ async function telaInicio() {
       <div class="numero"><div class="rot">Previsto no mês</div><div class="val">${reais(d.previsto_mes_centavos)}</div></div>
       <div class="numero ${d.vencido_centavos ? "alerta" : ""}"><div class="rot">Em atraso</div><div class="val">${reais(d.vencido_centavos)}</div></div>
     </div>
+    ${aniv.hoje.length || aniv.proximos.length ? `<div class="cartao"><h2>🎂 Aniversariantes</h2>
+      ${aniv.hoje.length ? `<p class="sub">Hoje é dia de festa! Toque no WhatsApp para mandar os parabéns.</p>
+      <div class="lista">${aniv.hoje.map((a) => `<div class="item"><div><div class="prin">${esc(a.nome)} <span class="chip amarelo">${a.idade} anos</span></div>
+        <div class="sec">${a.menor ? `Mensagem para ${esc(a.contatoNome)} (responsável)` : "Mensagem direto para o aluno"}</div></div>
+        ${a.tel ? `<a class="mini zap" target="_blank" rel="noopener" href="${esc(linkZap(a.tel, a.msg))}">WhatsApp</a>` : '<span class="sec">Sem telefone</span>'}</div>`).join("")}</div>`
+        : `<p class="sub">Ninguém faz aniversário hoje.</p>`}
+      ${aniv.proximos.length ? `<p class="sub" style="margin-top:10px">Próximos dias: ${aniv.proximos.map((a) => `${esc(primeiroNome(a.nome))} (${a.quando})`).join(" · ")}</p>` : ""}
+    </div>` : ""}
     <div class="cartao"><h2>Precisam de atenção</h2><p class="sub">Toque no WhatsApp para falar com a família.</p>
       <div class="lista" id="atencao"></div></div>
     <div class="cartao"><h2>Funil de alunos</h2><p class="sub">Da primeira conversa até o aluno ativo.</p>
@@ -114,6 +125,38 @@ async function telaInicio() {
   $("#atencao").innerHTML = itens.length ? itens.map((i) => `<div class="item"><div><div class="prin">${esc(i.t)} <span class="chip ${i.chip}">${i.rot}</span></div>
     <div class="sec">${esc(i.s)}</div></div>${i.tel ? `<a class="mini zap" target="_blank" rel="noopener" href="${esc(linkZap(i.tel, i.msg))}">WhatsApp</a>` : ""}</div>`).join("")
     : `<div class="vazio">Tudo em dia por aqui.</div>`;
+}
+
+// Aniversariantes de hoje e dos próximos 7 dias (alunos ativos)
+function aniversariantes(nascidos, contatos) {
+  const contato = Object.fromEntries(contatos.map((c) => [c.aluno_id, c]));
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+  const bissexto = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const lista = [];
+  for (const a of nascidos) {
+    const [y, m, dd] = a.data_nascimento.split("-").map(Number);
+    for (let k = 0; k <= 7; k++) {
+      const dia = new Date(hoje); dia.setDate(hoje.getDate() + k);
+      const ano = dia.getFullYear();
+      // Quem nasceu em 29/02 comemora em 28/02 nos anos que não são bissextos
+      const [mm, d2] = m === 2 && dd === 29 && !bissexto(ano) ? [2, 28] : [m, dd];
+      if (dia.getMonth() + 1 !== mm || dia.getDate() !== d2) continue;
+      const idade = ano - y;
+      const c = contato[a.id] ?? {};
+      const temResp = !!c.contato_nome && c.contato_nome !== a.nome;
+      const menor = idade < 18 && temResp;
+      const tel = menor ? (c.contato_telefone || a.telefone) : (a.telefone || c.contato_telefone);
+      const nome = primeiroNome(a.nome);
+      const msg = menor
+        ? `Olá, ${primeiroNome(c.contato_nome || "")}! Hoje é um dia muito especial aqui no JAM: ${nome} está fazendo ${idade} anos! 🎉🎂\n\nToda a família JAM deseja um novo ciclo cheio de alegria, saúde, amizades e muita dança. Manda um abraço bem apertado nosso! 💛💙\n\nCom carinho,\nEquipe JAM Studio`
+        : `Feliz aniversário, ${nome}! 🎉🎂\n\nHoje o palco é todo seu! Toda a família JAM deseja um novo ciclo cheio de saúde, alegria, conquistas e muita dança. Obrigado por fazer parte da nossa história. Que venham muitos passos novos juntos! 💛💙\n\nCom carinho,\nEquipe JAM Studio`;
+      lista.push({ nome: a.nome, idade, menor, tel, msg, contatoNome: c.contato_nome || "", k,
+        quando: k === 1 ? "amanhã" : `${String(dia.getDate()).padStart(2, "0")}/${String(dia.getMonth() + 1).padStart(2, "0")}` });
+      break;
+    }
+  }
+  lista.sort((x, y) => x.k - y.k || x.nome.localeCompare(y.nome));
+  return { hoje: lista.filter((x) => x.k === 0), proximos: lista.filter((x) => x.k > 0) };
 }
 
 let filtroCob = "abertas";
