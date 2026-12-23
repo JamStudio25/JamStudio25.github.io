@@ -164,7 +164,7 @@ async function telaAlunos() {
   const lista = await ler("alunos", `${filtros[filtroAluno]}${filtros[filtroAluno] ? "&" : ""}${buscaAluno ? `nome=ilike.*${encodeURIComponent(buscaAluno)}*&` : ""}order=nome`);
   area.innerHTML = `
     <div class="cabeca"><div><div class="etapa-texto">CRM</div><h1>Alunos</h1></div>
-      <a class="mini amarelo" href="/inscricao.html?origem=cadastro%20pelo%20JAM" target="_blank" rel="noopener">Nova inscrição</a></div>
+      <div class="acoes-item"><button class="mini" id="b-novo-aluno">+ Cadastrar aluno</button><a class="mini amarelo" href="/inscricao.html?origem=cadastro%20pelo%20JAM" target="_blank" rel="noopener">Nova inscrição</a></div></div>
     <input class="busca" id="busca" type="search" placeholder="Buscar pelo nome" value="${esc(buscaAluno)}">
     <div class="filtros">${Object.keys(filtros).map((f) => `<button data-f="${f}" class="${f === filtroAluno ? "ativo" : ""}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
     <div class="lista">${lista.map((a) => `<div class="item"><div><div class="prin"><a href="#" data-ficha="${esc(a.id)}" style="color:inherit">${esc(a.nome)}</a> ${chipEtapa(a.etapa)}</div>
@@ -172,6 +172,26 @@ async function telaAlunos() {
       ${a.telefone ? `<a class="mini zap" target="_blank" rel="noopener" href="${esc(linkZap(a.telefone, `Olá, ${primeiroNome(a.nome)}! Aqui é do JAM Studio.`))}">WhatsApp</a>` : ""}</div>`).join("")
       || '<div class="vazio">Nenhum aluno encontrado.</div>'}</div>`;
   area.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => { filtroAluno = b.dataset.f; telaAlunos(); });
+  $("#b-novo-aluno").onclick = async () => {
+    const turmas = await ler("turmas", "ativa=eq.true&order=nome");
+    dialogo(`<h2>Cadastrar aluno</h2><p class="sub">Para quem não vai passar pela inscrição (ex.: bolsista). Entra direto como ativo, sem taxa e sem contrato.</p>
+      <div class="campo"><label for="n-nome">Nome completo</label><input id="n-nome" type="text"></div>
+      <div class="campo"><label for="n-nasc">Data de nascimento</label><input id="n-nasc" type="date"></div>
+      <div class="campo"><label for="n-tel">WhatsApp</label><input id="n-tel" type="tel" inputmode="tel"></div>
+      <div class="campo"><label for="n-rnome">Responsável (se for menor)</label><input id="n-rnome" type="text" placeholder="Nome do responsável"></div>
+      <div class="campo"><label for="n-rtel">WhatsApp do responsável</label><input id="n-rtel" type="tel" inputmode="tel"></div>
+      <p style="font-weight:700;margin:12px 0 6px">Turmas</p>
+      <div class="lista">${turmas.map((t) => `<div class="item" style="padding:8px 12px"><label class="aceite" style="margin:0;flex:1"><input type="checkbox" data-nt="${esc(t.id)}"><span>${esc(t.nome)}</span></label>
+        <label class="aceite" style="margin:0"><input type="checkbox" data-nb="${esc(t.id)}"><span>Bolsista</span></label></div>`).join("")}</div>`,
+      async (f) => {
+        const sel = [...f.querySelectorAll("[data-nt]:checked")].map((c) => ({ turma_id: c.dataset.nt, bolsista: f.querySelector(`[data-nb="${c.dataset.nt}"]`).checked }));
+        const novo = await rpc("cadastrar_aluno", { p: { nome: f.querySelector("#n-nome").value, data_nascimento: f.querySelector("#n-nasc").value,
+          telefone: f.querySelector("#n-tel").value, responsavel: { nome: f.querySelector("#n-rnome").value, telefone: f.querySelector("#n-rtel").value }, turmas: sel } });
+        aviso("Aluno cadastrado."); fichaAluno(novo);
+      });
+    const f = $("#dialogo-form");
+    f.querySelectorAll("[data-nb]").forEach((c) => c.addEventListener("change", () => { if (c.checked) f.querySelector(`[data-nt="${c.dataset.nb}"]`).checked = true; }));
+  };
   area.querySelectorAll("[data-ficha]").forEach((l) => l.onclick = (e) => { e.preventDefault(); fichaAluno(l.dataset.ficha); });
   let t; $("#busca").oninput = (e) => { clearTimeout(t); t = setTimeout(() => { buscaAluno = e.target.value.trim(); telaAlunos().then(() => { const i = $("#busca"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 350); };
 }
@@ -265,7 +285,7 @@ const TIPO_INT = { whatsapp: "WhatsApp", ligacao: "Ligação", visita: "Visita",
 async function fichaAluno(id) {
   const [[a], mats, cobs, hist, ints, resps] = await Promise.all([
     ler("alunos", `id=eq.${id}`),
-    ler("matriculas", `select=id,situacao,data_inicio,data_fim,turma_id,turmas(nome)&aluno_id=eq.${id}&order=data_inicio.desc`),
+    ler("matriculas", `select=id,situacao,data_inicio,data_fim,turma_id,bolsista,turmas(nome)&aluno_id=eq.${id}&order=data_inicio.desc`),
     ler("vw_cobrancas", `aluno_id=eq.${id}&order=vencimento.desc`),
     ler("historico_etapas", `aluno_id=eq.${id}&order=criado_em.desc`),
     ler("interacoes", `aluno_id=eq.${id}&order=criado_em.desc`),
@@ -282,11 +302,11 @@ async function fichaAluno(id) {
       ${r ? `<p class="sec"><strong>Responsável:</strong> ${esc(r.nome)}${resps[0].parentesco ? ` (${esc(resps[0].parentesco)})` : ""} · ${esc(fone(r.telefone))} · ${esc(r.email ?? "")}</p>` : ""}
       <p class="sec"><strong>Vencimento:</strong> todo dia ${a.dia_vencimento ?? 10} <button class="limpar" id="b-venc">alterar</button></p></div>
     <div class="cartao"><div class="cabeca"><h2>Turmas</h2><button class="mini amarelo" id="b-mat">+ Adicionar turma</button></div>
-      <div class="lista">${mats.map((m) => `<div class="item"><div><div class="prin">${esc(m.turmas?.nome)} <span class="chip ${SIT_MAT[m.situacao][1]}">${SIT_MAT[m.situacao][0]}</span></div>
+      <div class="lista">${mats.map((m) => `<div class="item"><div><div class="prin">${esc(m.turmas?.nome)} <span class="chip ${SIT_MAT[m.situacao][1]}">${SIT_MAT[m.situacao][0]}</span>${m.bolsista ? ' <span class="chip verde">Bolsista</span>' : ""}</div>
         <div class="sec">desde ${dataBR(m.data_inicio)}${m.data_fim ? ` até ${dataBR(m.data_fim)}` : ""}</div></div>
         <div class="acoes-item">${m.situacao === "ativa" ? `<button class="mini" data-pausar="${m.id}">Pausar</button>` : ""}
           ${m.situacao === "trancada" ? `<button class="mini" data-retomar="${m.id}">Retomar</button>` : ""}
-          ${["ativa", "trancada", "pendente"].includes(m.situacao) ? `<button class="mini" data-trocar="${m.id}">Trocar turma</button><button class="mini" data-encerrar="${m.id}">Encerrar</button>` : ""}</div></div>`).join("") || '<div class="vazio">Sem turmas.</div>'}</div></div>
+          ${["ativa", "trancada", "pendente"].includes(m.situacao) ? `<button class="mini" data-bolsa="${m.id}">${m.bolsista ? "Tirar bolsa" : "Bolsista"}</button><button class="mini" data-trocar="${m.id}">Trocar turma</button><button class="mini" data-encerrar="${m.id}">Encerrar</button>` : ""}</div></div>`).join("") || '<div class="vazio">Sem turmas.</div>'}</div></div>
     <div class="cartao"><h2>Contrato</h2><div class="lista">${contratos.map((c) => `<div class="item"><div>
       <div class="prin">Contrato ${c.situacao === "assinado" ? '<span class="chip verde">Assinado</span>' : c.situacao === "cancelado" ? '<span class="chip">Cancelado</span>' : '<span class="chip amarelo">Aguardando assinatura</span>'}</div>
       <div class="sec">${c.assinado_em ? `assinado em ${new Date(c.assinado_em).toLocaleString("pt-BR")} por ${esc(c.assinante_nome)}` : `gerado em ${dataBR(c.criado_em)}`}</div></div>
@@ -338,10 +358,20 @@ async function fichaAluno(id) {
   $("#b-mat").onclick = async () => {
     const turmas = await ler("turmas", "ativa=eq.true&order=nome");
     dialogo(`<h2>Adicionar turma</h2><p class="sub">O aluno continua nas turmas que já faz e passa a fazer mais esta. A mensalidade passa a contar a turma nova.</p><div class="campo"><label for="d-turma">Turma</label><select id="d-turma" class="busca">${turmas.map((t) => `<option value="${esc(t.id)}">${esc(t.nome)}</option>`).join("")}</select></div>
+      <label class="aceite"><input type="checkbox" id="d-bolsa"><span><strong>Bolsista nesta turma</strong> (não paga por ela, mas aparece na chamada)</span></label>
       <label class="aceite"><input type="checkbox" id="d-taxa"><span>Cobrar taxa de matrícula (só para quem nunca pagou)</span></label>`,
-      async (f) => { await rpc("matricular_aluno", { p_aluno: id, p_turma: f.querySelector("#d-turma").value, p_cobrar_taxa: f.querySelector("#d-taxa").checked });
-        await recarregar(); aviso("Matrícula feita. A mensalidade passa a contar esta turma."); });
+      async (f) => { const bolsa = f.querySelector("#d-bolsa").checked;
+        const r = await rpc("matricular_aluno", { p_aluno: id, p_turma: f.querySelector("#d-turma").value, p_cobrar_taxa: f.querySelector("#d-taxa").checked });
+        if (bolsa && r?.matricula_id) await rpc("definir_bolsista", { p_matricula: r.matricula_id, p_bolsista: true });
+        await recarregar(); aviso(bolsa ? "Matrícula feita como bolsista: não entra na mensalidade." : "Matrícula feita. A mensalidade passa a contar esta turma."); });
   };
+  area.querySelectorAll("[data-bolsa]").forEach((b) => b.onclick = () => {
+    const m = mats.find((x) => x.id === b.dataset.bolsa);
+    dialogo(m.bolsista
+      ? `<h2>Tirar a bolsa?</h2><p class="sub">${esc(a.nome)} passa a pagar por <strong>${esc(m.turmas?.nome)}</strong> a partir da próxima mensalidade.</p>`
+      : `<h2>Deixar bolsista?</h2><p class="sub">${esc(a.nome)} continua em <strong>${esc(m.turmas?.nome)}</strong> e na chamada, mas essa turma deixa de contar na mensalidade.</p>`,
+      async () => { await rpc("definir_bolsista", { p_matricula: m.id, p_bolsista: !m.bolsista }); await recarregar(); aviso(m.bolsista ? "Bolsa retirada." : "Agora é bolsista nessa turma."); });
+  });
   area.querySelectorAll("[data-trocar]").forEach((b) => b.onclick = async () => {
     const m = mats.find((x) => x.id === b.dataset.trocar);
     const turmas = (await ler("turmas", "ativa=eq.true&order=nome")).filter((t) => t.id !== m.turma_id && !mats.some((x) => x.turma_id === t.id && ["ativa", "trancada", "pendente"].includes(x.situacao)));

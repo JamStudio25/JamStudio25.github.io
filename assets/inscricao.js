@@ -141,6 +141,7 @@ form.addEventListener("submit", async (e) => {
     turma_ids: escolhidas(),
     dia_vencimento: Number(form.querySelector("input[name=venc]:checked").value),
     taxa_junto: form.querySelector("input[name=taxa]:checked")?.value === "junto",
+    ...(RETORNO ? { codigo_retorno: RETORNO } : {}),
     termos: ["lgpd"],
     origem: new URLSearchParams(location.search).get("origem") ?? "formulário online",
   };
@@ -162,6 +163,14 @@ form.addEventListener("submit", async (e) => {
     botao.disabled = false; botao.textContent = "Ir para o contrato";
   }
 });
+
+// Link de retorno (quem já foi aluno): não paga taxa de matrícula
+const RETORNO = new URLSearchParams(location.search).get("retorno");
+if (RETORNO) {
+  document.querySelector(".taxa-op")?.remove();
+  const av = document.querySelector(".aviso.info");
+  if (av) av.innerHTML = "<strong>Que bom ter você de volta!</strong> Como você já foi aluno(a) do JAM, não precisa pagar a taxa de matrícula de novo. A matrícula é confirmada assim que você assinar o contrato.";
+}
 
 desenharEtapas();
 carregarTurmas();
