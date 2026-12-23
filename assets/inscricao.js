@@ -140,6 +140,7 @@ form.addEventListener("submit", async (e) => {
     } : null,
     turma_ids: escolhidas(),
     dia_vencimento: Number(form.querySelector("input[name=venc]:checked").value),
+    taxa_junto: form.querySelector("input[name=taxa]:checked")?.value === "junto",
     termos: ["lgpd"],
     origem: new URLSearchParams(location.search).get("origem") ?? "formulário online",
   };
