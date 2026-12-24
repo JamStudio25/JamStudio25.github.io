@@ -607,7 +607,7 @@ async function turmaAlunos(id) {
   mats.sort((x, y) => ordem[x.situacao] - ordem[y.situacao] || x.alunos.nome.localeCompare(y.alunos.nome));
   area.innerHTML = `<button class="limpar" id="b-volta-t">← Voltar para turmas</button>
     <div class="cabeca"><div><div class="etapa-texto">Turma</div><h1>${esc(t.nome)}</h1>
-      <p class="sub" style="margin:8px 0 0">${hs.map((h) => `${DIAS[h.dia_semana]} ${h.hora_inicio.slice(0, 5)}–${h.hora_fim.slice(0, 5)}`).join(" · ")}${(t.turma_professores ?? []).length ? " · " + esc(t.turma_professores.map((x) => x.professores?.nome).join(", ")) : ""}</p></div></div>
+      <p class="sub" style="margin:8px 0 0">${hs.map((h) => `${DIAS[h.dia_semana]} ${h.hora_inicio.slice(0, 5)}–${h.hora_fim.slice(0, 5)}`).join(" · ")}${(t.turma_professores ?? []).length ? " · " + esc(t.turma_professores.map((x) => x.professores?.nome).join(", ")) : ""}</p></div>${usuario().papel === "admin" ? '<button class="mini" id="b-editar-turma">✏️ Editar turma</button>' : ""}</div>
     <div class="numeros"><div class="numero destaque"><div class="rot">Alunos ativos</div><div class="val">${mats.filter((m) => m.situacao === "ativa").length}</div></div>
       <div class="numero"><div class="rot">Pausados</div><div class="val">${mats.filter((m) => m.situacao === "trancada").length}</div></div>
       <div class="numero"><div class="rot">Vagas livres</div><div class="val">${t.capacidade ? Math.max(t.capacidade - mats.length, 0) : "∞"}</div></div></div>
@@ -616,6 +616,59 @@ async function turmaAlunos(id) {
       ${m.alunos.telefone ? `<a class="mini zap" target="_blank" rel="noopener" href="${esc(linkZap(m.alunos.telefone, `Olá, ${primeiroNome(m.alunos.nome)}! Aqui é do JAM Studio.`))}">WhatsApp</a>` : ""}</div>`).join("") || '<div class="vazio">Nenhum aluno nesta turma ainda.</div>'}</div>`;
   $("#b-volta-t").onclick = telaTurmas;
   area.querySelectorAll("[data-ficha]").forEach((l) => l.onclick = (e) => { e.preventDefault(); fichaAluno(l.dataset.ficha); });
+  const be = $("#b-editar-turma"); if (be) be.onclick = () => editarTurma(id);
+}
+
+// Editar turma (admin): nome, modalidade, professor, dias e horários, vagas e regras
+async function editarTurma(id) {
+  const [[t], hs, profs, mods] = await Promise.all([
+    ler("turmas", `select=id,nome,nivel,faixa_etaria,capacidade,conta_no_pacote,publica,ativa,modalidades(nome),turma_professores(principal,professor_id)&id=eq.${id}`),
+    ler("horarios", `turma_id=eq.${id}&order=dia_semana,hora_inicio`),
+    ler("professores", "select=id,nome&ativo=eq.true&order=nome"),
+    ler("modalidades", "ativa=eq.true&order=nome"),
+  ]);
+  const DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+  const profAtual = (t.turma_professores ?? []).find((x) => x.principal)?.professor_id ?? "";
+  const linhaHorario = (h = {}) => `<div class="dupla h-linha" style="align-items:end;gap:6px">
+      <div class="campo"><label>Dia</label><select class="busca h-dia">${DIAS.map((n, i) => `<option value="${i}" ${Number(h.dia_semana) === i ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+      <div class="campo"><label>Começa</label><input type="time" class="busca h-ini" value="${esc((h.hora_inicio ?? "").slice(0, 5))}"></div>
+      <div class="campo"><label>Termina</label><input type="time" class="busca h-fim" value="${esc((h.hora_fim ?? "").slice(0, 5))}"></div>
+      <button type="button" class="mini h-tirar" title="Tirar este horário" style="margin-bottom:12px">✕</button></div>`;
+  dialogo(`<h2>Editar turma</h2>
+    <div class="campo"><label for="e-nome">Nome da turma</label><input id="e-nome" type="text" value="${esc(t.nome)}"></div>
+    <div class="dupla"><div class="campo"><label for="e-mod">Modalidade</label><input id="e-mod" type="text" list="e-mods" value="${esc(t.modalidades?.nome ?? "")}">
+      <datalist id="e-mods">${mods.map((m) => `<option value="${esc(m.nome)}">`).join("")}</datalist></div>
+      <div class="campo"><label for="e-nivel">Nível</label><input id="e-nivel" type="text" value="${esc(t.nivel ?? "")}" placeholder="Ex.: Iniciante"></div></div>
+    <div class="dupla"><div class="campo"><label for="e-prof">Professor(a) principal</label><select id="e-prof" class="busca"><option value="">Sem professor</option>${profs.map((p) => `<option value="${esc(p.id)}" ${p.id === profAtual ? "selected" : ""}>${esc(p.nome)}</option>`).join("")}<option value="novo">Outro (novo professor)</option></select>
+        <input id="e-prof-nome" type="text" class="busca oculto" placeholder="Nome completo do professor"></div>
+      <div class="campo"><label for="e-cap">Vagas</label><input id="e-cap" type="text" inputmode="numeric" value="${esc(t.capacidade ?? "")}"></div></div>
+    <div class="campo"><label for="e-faixa">Faixa etária</label><input id="e-faixa" type="text" value="${esc(t.faixa_etaria ?? "")}" placeholder="Opcional. Ex.: 8 a 12 anos"></div>
+    <div class="campo"><label>Dias e horários</label><div id="e-horarios">${(hs.length ? hs : [{}]).map(linhaHorario).join("")}</div>
+      <button type="button" class="mini" id="e-mais-h">+ Adicionar horário</button>
+      <p class="sub" style="margin-top:6px">Se mudar dia ou horário, as próximas aulas são refeitas no horário novo. Aulas que já tiveram chamada não mudam.</p></div>
+    <label class="aceite"><input type="checkbox" id="e-publica" ${t.publica !== false ? "checked" : ""}><span><strong>Aparece no formulário de inscrição.</strong> Desmarque para grupos por seletiva.</span></label>
+    <label class="aceite"><input type="checkbox" id="e-pacote" ${t.conta_no_pacote !== false ? "checked" : ""}><span>Conta na mensalidade. Desmarque para grupos como a CIA JAM e o K-JAM.</span></label>
+    <label class="aceite"><input type="checkbox" id="e-encerrar" ${t.ativa === false ? "checked" : ""}><span><strong>Encerrar turma.</strong> Ela sai da inscrição, da agenda e da chamada. Só dá para encerrar sem alunos nela.</span></label>`,
+    async (f) => {
+      const v = (sel) => f.querySelector(sel).value.trim();
+      const prof = v("#e-prof");
+      const horarios = [...f.querySelectorAll(".h-linha")].map((l) => ({ dia: Number(l.querySelector(".h-dia").value), inicio: l.querySelector(".h-ini").value, fim: l.querySelector(".h-fim").value }));
+      await rpc("editar_turma", { p: {
+        id, nome: v("#e-nome"), modalidade: v("#e-mod"), nivel: v("#e-nivel"), faixa_etaria: v("#e-faixa"), capacidade: v("#e-cap"),
+        publica: f.querySelector("#e-publica").checked, conta_no_pacote: f.querySelector("#e-pacote").checked,
+        ativa: !f.querySelector("#e-encerrar").checked, horarios,
+        mudar_professor: prof !== profAtual, professor_id: prof && prof !== "novo" ? prof : null, professor_nome: prof === "novo" ? v("#e-prof-nome") : null,
+      } });
+      if (f.querySelector("#e-encerrar").checked) { await telaTurmas(); aviso("Turma encerrada."); }
+      else { await turmaAlunos(id); aviso("Turma atualizada!"); }
+    });
+  $("#d-ok").textContent = "Salvar";
+  const caixa = document.querySelector("#e-horarios");
+  const ligar = () => caixa.querySelectorAll(".h-tirar").forEach((b) => b.onclick = () => { if (caixa.querySelectorAll(".h-linha").length > 1) b.closest(".h-linha").remove(); });
+  ligar();
+  document.querySelector("#e-mais-h").onclick = () => { caixa.insertAdjacentHTML("beforeend", linhaHorario()); ligar(); };
+  const sel = document.querySelector("#e-prof");
+  sel.onchange = () => document.querySelector("#e-prof-nome").classList.toggle("oculto", sel.value !== "novo");
 }
 
 async function telaTurmas() {
@@ -630,7 +683,7 @@ async function telaTurmas() {
   area.innerHTML = `
     <div class="cabeca"><div><div class="etapa-texto">Pedagógico</div><h1>Turmas</h1></div><button class="mini amarelo" id="b-nova-turma">+ Nova turma</button></div>
     <div class="lista">${turmas.map((t) => { const n = (t.matriculas ?? []).filter((m) => ["ativa", "pendente", "trancada"].includes(m.situacao)).length;
-      return `<div class="item"><div><div class="prin"><a href="#" data-turma="${esc(t.id)}" style="color:inherit">${esc(t.nome)}</a> ${t.modalidades?.nome === "Competitiva" ? '<span class="chip amarelo">🏆 Competitiva</span>' : ""} ${t.publica === false ? '<span class="chip amarelo">Só equipe · seletiva</span>' : ""} ${n >= t.capacidade ? '<span class="chip vermelho">Lotada</span>' : ""}</div>
+      return `<div class="item"><div><div class="prin"><a href="#" data-turma="${esc(t.id)}" style="color:inherit">${esc(t.nome)}</a> ${t.modalidades?.nome === "Competitiva" ? '<span class="chip amarelo">🏆 Competitiva</span>' : ""} ${t.publica === false ? '<span class="chip amarelo">Só equipe · seletiva</span>' : ""} ${t.ativa === false ? '<span class="chip">Encerrada</span>' : n >= t.capacidade ? '<span class="chip vermelho">Lotada</span>' : ""}</div>
       <div class="sec">${esc((t.turma_professores ?? []).map((x) => x.professores?.nome).join(", ") || "sem professor")}</div></div>
       <div class="val">${n}/${t.capacidade ?? "∞"} <span class="sec">alunos</span></div></div>`; }).join("")}</div>
     <div class="cartao" style="margin-top:16px"><h2>Equipe e acessos</h2><p class="sub">Quem recebe convite cria a própria senha pelo e-mail.</p>
