@@ -1513,7 +1513,8 @@ mkt .envio{font-weight:700;color:var(--azul-escuro)}
 #mkt-ver .topo-v{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;padding:10px 12px;color:#fff}
 #mkt-ver .topo-v .nome{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #mkt-ver .palco{flex:1;display:grid;place-items:center;min-height:0;position:relative;overflow:hidden}
-#mkt-ver .palco>img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#mkt-ver .palco>img{position:absolute;top:0;bottom:24px;left:64px;right:64px;width:calc(100% - 128px);height:calc(100% - 24px);object-fit:contain}
+@media (max-width:700px){#mkt-ver .palco>img{left:0;right:0;width:100%;bottom:64px;height:calc(100% - 64px)}#mkt-ver .nav{top:auto;bottom:8px;transform:none}}
 #mkt-ver .palco div img{max-width:100%;max-height:70vh;object-fit:contain}
 #mkt-ver .nav{position:absolute;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.15);color:#fff;border:0;border-radius:50%;width:48px;height:48px;font-size:22px;cursor:pointer}
 #mkt-ver .nav.ant{left:10px}#mkt-ver .nav.prox{right:10px}
