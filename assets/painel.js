@@ -428,11 +428,14 @@ async function fichaAluno(id) {
   $("#b-mat").onclick = async () => {
     const turmas = await ler("turmas", "ativa=eq.true&order=nome");
     dialogo(`<h2>Adicionar turma</h2><p class="sub">O aluno continua nas turmas que já faz e passa a fazer mais esta. A mensalidade passa a contar a turma nova.</p><div class="campo"><label for="d-turma">Turma</label><select id="d-turma" class="busca">${turmas.map((t) => `<option value="${esc(t.id)}">${esc(t.nome)}</option>`).join("")}</select></div>
+      <div class="campo"><label for="d-desde">Faz esta turma desde</label><input id="d-desde" type="date" class="busca" value="${new Date().toLocaleDateString("en-CA")}"><p class="sub" style="margin-top:4px">Se o aluno já fazia antes, coloque a data em que começou. Assim ele aparece nas chamadas antigas.</p></div>
       <label class="aceite"><input type="checkbox" id="d-bolsa"><span><strong>Bolsista nesta turma</strong> (não paga por ela, mas aparece na chamada)</span></label>
       <label class="aceite"><input type="checkbox" id="d-taxa"><span>Cobrar taxa de matrícula (só para quem nunca pagou)</span></label>`,
       async (f) => { const bolsa = f.querySelector("#d-bolsa").checked;
         const r = await rpc("matricular_aluno", { p_aluno: id, p_turma: f.querySelector("#d-turma").value, p_cobrar_taxa: f.querySelector("#d-taxa").checked });
         if (bolsa && r?.matricula_id) await rpc("definir_bolsista", { p_matricula: r.matricula_id, p_bolsista: true });
+        const desde = f.querySelector("#d-desde").value;
+        if (desde && r?.matricula_id && desde !== new Date().toLocaleDateString("en-CA")) await rpc("definir_inicio_matricula", { p_matricula: r.matricula_id, p_data: desde });
         await recarregar(); aviso(bolsa ? "Matrícula feita como bolsista: não entra na mensalidade." : "Matrícula feita. A mensalidade passa a contar esta turma."); });
   };
   area.querySelectorAll("[data-bolsa]").forEach((b) => b.onclick = () => {
