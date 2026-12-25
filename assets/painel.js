@@ -1510,10 +1510,11 @@ mkt .envio{font-weight:700;color:var(--azul-escuro)}
 .mkt .foto img.falhou+.play::before{content:"VÍDEO ";font-size:16px;font-weight:800}
 .mkt .foto:has(img.falhou){background:var(--azul-escuro)}
 #mkt-ver{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.92);display:flex;flex-direction:column}
-#mkt-ver .topo-v{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:10px 12px;color:#fff}
+#mkt-ver .topo-v{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;padding:10px 12px;color:#fff}
 #mkt-ver .topo-v .nome{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#mkt-ver .palco{flex:1;display:grid;place-items:center;min-height:0;position:relative}
-#mkt-ver img{max-width:100%;max-height:100%;object-fit:contain}
+#mkt-ver .palco{flex:1;display:grid;place-items:center;min-height:0;position:relative;overflow:hidden}
+#mkt-ver .palco>img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#mkt-ver .palco div img{max-width:100%;max-height:70vh;object-fit:contain}
 #mkt-ver .nav{position:absolute;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.15);color:#fff;border:0;border-radius:50%;width:48px;height:48px;font-size:22px;cursor:pointer}
 #mkt-ver .nav.ant{left:10px}#mkt-ver .nav.prox{right:10px}
 </style>`);
@@ -1606,7 +1607,7 @@ mkt .envio{font-weight:700;color:var(--azul-escuro)}
       const f = fotos[i];
       const v = document.createElement("div"); v.id = "mkt-ver";
       v.innerHTML = `<div class="topo-v"><span class="nome">${esc(f.name)} · ${i + 1} de ${fotos.length}</span>
-        <span class="acoes-item">{/^video\//.test(f.mimeType ?? "") ? "" : '<button class="mini" id="v-baixar">Baixar</button>'}<button class="mini" id="v-apagar">Apagar</button><button class="mini amarelo" id="v-fechar">Fechar ✕</button></span></div>
+        <span class="acoes-item">${/^video\//.test(f.mimeType ?? "") ? "" : '<button class="mini" id="v-baixar">Baixar</button>'}<button class="mini" id="v-apagar">Apagar</button><button class="mini amarelo" id="v-fechar">Fechar ✕</button></span></div>
         <div class="palco">${/^video\//.test(f.mimeType ?? "") ? `<div style="text-align:center"><img data-foto="${esc(f.id)}" data-tam="1600" alt="${esc(f.name)}" style="max-height:70vh"><br><a class="mini amarelo" href="${esc(f.webViewLink ?? "#")}" target="_blank" rel="noopener" style="margin-top:12px;display:inline-block">▶ Assistir no Drive</a></div>` : /^image\//.test(f.mimeType ?? "image/") ? `<img data-foto="${esc(f.id)}" data-tam="1600" alt="${esc(f.name)}">` : `<p style="color:#fff;font-size:18px;text-align:center">Arquivo ${esc((f.name.split(".").pop() ?? "").toUpperCase())}<br><small>Toque em Baixar para abrir no computador.</small></p>`}
         ${i > 0 ? '<button class="nav ant" aria-label="Anterior">‹</button>' : ""}${i < fotos.length - 1 ? '<button class="nav prox" aria-label="Próxima">›</button>' : ""}</div>`;
       document.body.append(v);
